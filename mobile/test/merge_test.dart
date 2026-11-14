@@ -1,0 +1,209 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qingxu_mobile/core/merge.dart';
+import 'package:qingxu_mobile/core/origin.dart';
+import 'package:qingxu_mobile/core/schema.dart';
+
+Map<String, dynamic> todo(
+  String id, {
+  String title = '任务',
+  String updatedAt = '2026-11-01T00:00:00.000Z',
+  Map<String, dynamic>? origin,
+}) {
+  return <String, dynamic>{
+    'id': id,
+    'title': title,
+    'done': false,
+    'date': '2026-11-14',
+    'space': 'work',
+    'createdAt': '2026-11-01T00:00:00.000Z',
+    'updatedAt': updatedAt,
+    'origin': ?origin,
+  };
+}
+
+Map<String, dynamic> goalNode(
+  String id, {
+  String title = '目标',
+  String updatedAt = '2026-11-01T00:00:00.000Z',
+  List<Map<String, dynamic>> children = const <Map<String, dynamic>>[],
+}) {
+  return <String, dynamic>{
+    'id': id,
+    'lv': 'goal',
+    'title': title,
+    'children': children,
+    'createdAt': '2026-11-01T00:00:00.000Z',
+    'updatedAt': updatedAt,
+  };
+}
+
+Snapshot snapshot({
+  List<Map<String, dynamic>> todo = const <Map<String, dynamic>>[],
+  List<Map<String, dynamic>> goal = const <Map<String, dynamic>>[],
+  List<Map<String, dynamic>> tombstones = const <Map<String, dynamic>>[],
+}) {
+  return Snapshot(
+    data: <String, List<Map<String, dynamic>>>{
+      'todo': List<Map<String, dynamic>>.of(todo),
+      'goal': List<Map<String, dynamic>>.of(goal),
+    },
+    tombstones: List<Map<String, dynamic>>.of(tombstones),
+  );
+}
+
+void main() {
+  const MergeEngine engine = MergeEngine();
+
+  test('内容相同：跳过并保留本机', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(todo: <Map<String, dynamic>>[todo('1')]),
+      snapshot(todo: <Map<String, dynamic>>[todo('1')]),
+    );
+    expect(out.snapshot.records('todo').length, 1);
+    expect(out.stats.identical, 1);
+    expect(out.conflicts, isEmpty);
+  });
+
+  test('单端改过：远端较新取远端', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(todo: <Map<String, dynamic>>[todo('1', title: '旧')]),
+      snapshot(todo: <Map<String, dynamic>>[
+        todo('1', title: '新', updatedAt: '2026-11-02T00:00:00.000Z'),
+      ]),
+    );
+    expect(out.snapshot.records('todo').single['title'], '新');
+    expect(out.stats.adoptedRemote, 1);
+  });
+
+  test('单端改过：本机较新保留本机', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(todo: <Map<String, dynamic>>[
+        todo('1', title: '本机新', updatedAt: '2026-11-03T00:00:00.000Z'),
+      ]),
+      snapshot(todo: <Map<String, dynamic>>[todo('1', title: '远端旧')]),
+    );
+    expect(out.snapshot.records('todo').single['title'], '本机新');
+    expect(out.stats.keptLocal, 1);
+  });
+
+  test('两端都改且内容不同、updatedAt 相同：记冲突并保留本机', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(todo: <Map<String, dynamic>>[todo('1', title: '本机版')]),
+      snapshot(todo: <Map<String, dynamic>>[todo('1', title: '远端版')]),
+    );
+    expect(out.snapshot.records('todo').single['title'], '本机版');
+    expect(out.stats.conflicts, 1);
+    expect(out.conflicts.single.reason, 'same-updatedAt');
+    expect(out.conflicts.single.remote['title'], '远端版');
+  });
+
+  test('本机独有保留、远端独有并入', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(todo: <Map<String, dynamic>>[todo('1')]),
+      snapshot(todo: <Map<String, dynamic>>[todo('2')]),
+    );
+    expect(
+      out.snapshot.records('todo').map((Map<String, dynamic> e) => e['id']),
+      <String>['1', '2'],
+    );
+    expect(out.stats.localOnly, 1);
+    expect(out.stats.remoteOnly, 1);
+  });
+
+  test('身份不同（同 ID 不同 origin）：视为撞号，双方保留本机且不比较时间', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(todo: <Map<String, dynamic>>[
+        todo('1', title: '本机', origin: <String, dynamic>{
+          'deviceId': 'A',
+          'createdAt': 1000,
+        }),
+      ]),
+      snapshot(todo: <Map<String, dynamic>>[
+        todo('1', title: '远端', updatedAt: '2026-12-01T00:00:00.000Z',
+            origin: <String, dynamic>{'deviceId': 'B', 'createdAt': 2000}),
+      ]),
+    );
+    expect(out.snapshot.records('todo').single['title'], '本机');
+    expect(out.conflicts.single.reason, 'identity-mismatch');
+  });
+
+  test('删除清单：删除本机记录并阻止远端旧副本复活', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(
+        todo: <Map<String, dynamic>>[todo('1')],
+        tombstones: <Map<String, dynamic>>[
+          makeTombstone(type: 'todo', id: '1', deletedAt: 100),
+        ],
+      ),
+      snapshot(todo: <Map<String, dynamic>>[todo('1')]),
+    );
+    expect(out.snapshot.records('todo'), isEmpty);
+    expect(out.stats.tombstoned, 1);
+  });
+
+  test('删除清单同 (type,id) 取较早的 deletedAt', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(tombstones: <Map<String, dynamic>>[
+        makeTombstone(type: 'todo', id: '1', deletedAt: 300),
+      ]),
+      snapshot(tombstones: <Map<String, dynamic>>[
+        makeTombstone(type: 'todo', id: '1', deletedAt: 200),
+      ]),
+    );
+    expect(out.snapshot.tombstones.single['deletedAt'], 200);
+  });
+
+  test('goal 递归合并：仅合并子节点新增，父节点取较新版本', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(goal: <Map<String, dynamic>>[
+        goalNode('10', title: '本机父',
+            updatedAt: '2026-11-05T00:00:00.000Z',
+            children: <Map<String, dynamic>>[goalNode('11')]),
+      ]),
+      snapshot(goal: <Map<String, dynamic>>[
+        goalNode('10', title: '远端父',
+            children: <Map<String, dynamic>>[goalNode('12')]),
+      ]),
+    );
+    final Map<String, dynamic> root = out.snapshot.records('goal').single;
+    expect(root['title'], '本机父');
+    final List<dynamic> children = root['children'] as List<dynamic>;
+    expect(children.length, 2);
+  });
+
+  test('goal 删除清单命中节点：整棵子树丢弃', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(goal: <Map<String, dynamic>>[
+        goalNode('10', children: <Map<String, dynamic>>[goalNode('11')]),
+      ]),
+      snapshot(
+        goal: <Map<String, dynamic>>[
+          goalNode('10', children: <Map<String, dynamic>>[goalNode('11')]),
+        ],
+        tombstones: <Map<String, dynamic>>[
+          makeTombstone(type: 'goal', id: '11', deletedAt: 100),
+        ],
+      ),
+    );
+    final Map<String, dynamic> root = out.snapshot.records('goal').single;
+    expect((root['children'] as List<dynamic>), isEmpty);
+  });
+
+  test('身份解析不写回：旧记录解析后仍无 origin 字段', () {
+    const OriginResolver resolver = OriginResolver();
+    final Map<String, dynamic> legacy = <String, dynamic>{'id': 1700000000000};
+    final RecordIdentity identity = resolver.resolve('todo', legacy);
+    expect(identity.source, IdentitySource.legacy);
+    expect(identity.key, 'origin:legacy:1700000000000');
+    expect(legacy.containsKey('origin'), isFalse);
+  });
+
+  test('目标节点 ID 混有两种来源，一律按未知身份处理', () {
+    const OriginResolver resolver = OriginResolver();
+    for (final int id in <int>[1700000000000, 17000000000001]) {
+      final RecordIdentity identity =
+          resolver.resolve('goal', <String, dynamic>{'id': id});
+      expect(identity.source, IdentitySource.unknown);
+    }
+  });
+}

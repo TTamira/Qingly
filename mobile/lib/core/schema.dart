@@ -1,0 +1,196 @@
+/// 数据契约：模块常量、记录级元数据与快照结构。
+///
+/// 口径来源：MOBILE_PRD.md v1.3 §4（数据模型）与 §4.6（同步快照格式）。
+library;
+
+const String kAppTag = 'personal-workbench';
+
+/// 快照顶层 `version`，跟随桌面端 `BACKUP_VERSION` 常量，实际值为 `1`。
+///
+/// 桌面端另有一个 `SCHEMA_VERSION = 2` 表示数据结构版本，与快照 `version` 无关，不得混用。
+const int kSnapshotVersion = 1;
+
+/// 同步快照只包含的工作区业务模块（PRD §4.6）。
+const List<String> kModules = <String>['todo', 'schedule', 'goal', 'review', 'idea'];
+
+/// 记录级元数据；比较「业务内容是否相同」时忽略这些字段。
+const Set<String> kMetaFields = <String>{'updatedAt', 'version', 'origin', 'deletedAt'};
+
+class SchemaException implements Exception {
+  const SchemaException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'SchemaException: $message';
+}
+
+String idOf(Map<String, dynamic> record) => '${record['id']}';
+
+int? updatedAtMillis(Map<String, dynamic> record) {
+  final Object? raw = record['updatedAt'];
+  if (raw is num) return raw.toInt();
+  if (raw is String) return DateTime.tryParse(raw)?.millisecondsSinceEpoch;
+  return null;
+}
+
+/// `updatedAt` 缺失按最旧处理，避免缺失记录覆盖已有记录。
+int compareUpdatedAt(Map<String, dynamic> a, Map<String, dynamic> b) {
+  final int? am = updatedAtMillis(a);
+  final int? bm = updatedAtMillis(b);
+  if (am == null && bm == null) return 0;
+  if (am == null) return -1;
+  if (bm == null) return 1;
+  return am.compareTo(bm);
+}
+
+/// 比较业务内容：忽略记录级元数据与调用方指定字段（例如 goal 的 `children`）。
+bool contentEquals(
+  Map<String, dynamic> a,
+  Map<String, dynamic> b, {
+  Set<String> ignore = const <String>{},
+}) {
+  return _deepEquals(_strip(a, ignore), _strip(b, ignore));
+}
+
+Map<String, dynamic> _strip(Map<String, dynamic> src, Set<String> ignore) {
+  final Map<String, dynamic> out = <String, dynamic>{};
+  src.forEach((String key, Object? value) {
+    if (kMetaFields.contains(key) || ignore.contains(key)) return;
+    out[key] = value;
+  });
+  return out;
+}
+
+bool _deepEquals(Object? a, Object? b) {
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final Object? key in a.keys) {
+      if (!b.containsKey(key)) return false;
+      if (!_deepEquals(a[key], b[key])) return false;
+    }
+    return true;
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (!_deepEquals(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  return a == b;
+}
+
+String newIdString() => '${DateTime.now().millisecondsSinceEpoch}';
+
+String nowIso() => DateTime.now().toUtc().toIso8601String();
+
+Map<String, dynamic>? asRecordMap(Object? value) {
+  if (value is Map<String, dynamic>) return value;
+  if (value is Map) return Map<String, dynamic>.from(value);
+  return null;
+}
+
+/// 本地数据快照 / 同步快照（PRD §4.6）。
+///
+/// 顶层为 `app`、`version`、`__tombstones`、`data`；`data` 只含工作区业务模块，
+/// 不包含私人记录、本地资料与设备本地配置。未知顶层字段保存在 [extra] 中，
+/// 读写后原样保留（PRD §8.6）。
+class Snapshot {
+  Snapshot({
+    Map<String, List<Map<String, dynamic>>>? data,
+    List<Map<String, dynamic>>? tombstones,
+    this.version = kSnapshotVersion,
+    Map<String, dynamic>? extra,
+  })  : data = data ?? <String, List<Map<String, dynamic>>>{},
+        tombstones = tombstones ?? <Map<String, dynamic>>[],
+        extra = extra ?? <String, dynamic>{};
+
+  factory Snapshot.empty() => Snapshot();
+
+  /// 从 JSON 解析；仅当 `version` 高于本端支持的 `BACKUP_VERSION` 时拒绝（PRD §4.6）。
+  factory Snapshot.fromJson(Map<String, dynamic> json) {
+    final Object? rawVersion = json['version'];
+    if (rawVersion is num && rawVersion.toInt() > kSnapshotVersion) {
+      throw SchemaException('快照 version=$rawVersion 高于本端支持值 $kSnapshotVersion');
+    }
+
+    final Map<String, List<Map<String, dynamic>>> data =
+        <String, List<Map<String, dynamic>>>{};
+    final Map<String, dynamic>? rawData = asRecordMap(json['data']);
+    if (rawData != null) {
+      for (final String module in kModules) {
+        final Object? list = rawData[module];
+        if (list is List) {
+          data[module] = list
+              .map((Object? e) => asRecordMap(e))
+              .whereType<Map<String, dynamic>>()
+              .toList();
+        }
+      }
+    }
+
+    final List<Map<String, dynamic>> tombstones = <Map<String, dynamic>>[];
+    final Object? rawTombstones = json['__tombstones'];
+    if (rawTombstones is List) {
+      for (final Object? e in rawTombstones) {
+        final Map<String, dynamic>? t = asRecordMap(e);
+        if (t != null) tombstones.add(t);
+      }
+    }
+
+    final Map<String, dynamic> extra = <String, dynamic>{};
+    json.forEach((String key, Object? value) {
+      if (key == 'app' || key == 'version' || key == 'data' || key == '__tombstones') {
+        return;
+      }
+      extra[key] = value;
+    });
+
+    return Snapshot(
+      data: data,
+      tombstones: tombstones,
+      version: rawVersion is num ? rawVersion.toInt() : kSnapshotVersion,
+      extra: extra,
+    );
+  }
+
+  Map<String, List<Map<String, dynamic>>> data;
+  List<Map<String, dynamic>> tombstones;
+  final int version;
+  final Map<String, dynamic> extra;
+
+  List<Map<String, dynamic>> records(String module) =>
+      data.putIfAbsent(module, () => <Map<String, dynamic>>[]);
+
+  Map<String, dynamic> toJson() {
+    final Map<String, dynamic> out = <String, dynamic>{
+      ...extra,
+      'app': kAppTag,
+      'version': version,
+      'exportedAt': nowIso(),
+      '__tombstones': tombstones,
+      'data': <String, dynamic>{
+        for (final String module in kModules) module: records(module),
+      },
+    };
+    return out;
+  }
+}
+
+/// 删除清单条目键：按 `(type, id)` 去重（PRD §7.4）。
+String tombstoneKey(String type, String id) => '$type::$id';
+
+Map<String, dynamic> makeTombstone({
+  required String type,
+  required String id,
+  required int deletedAt,
+  String? src,
+}) {
+  return <String, dynamic>{
+    'id': id,
+    'type': type,
+    'deletedAt': deletedAt,
+    'src': ?src,
+  };
+}
