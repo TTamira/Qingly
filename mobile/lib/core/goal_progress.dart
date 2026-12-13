@@ -85,7 +85,11 @@ class GoalProgress {
     int expected = 0;
     int done = 0;
     for (int i = 0; i < 7; i++) {
-      final DateTime day = DateTime(weekStart.year, weekStart.month, weekStart.day + i);
+      final DateTime day = DateTime(
+        weekStart.year,
+        weekStart.month,
+        weekStart.day + i,
+      );
       if (!RepeatRule.activeOn(task, day)) continue;
       expected++;
       if (doneOn.contains(RepeatRule.iso(day))) done++;

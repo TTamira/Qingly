@@ -15,7 +15,7 @@ class ModulePlaceholder extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
         child: Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 22,
             fontWeight: FontWeight.w600,
             color: QingxuColors.text,

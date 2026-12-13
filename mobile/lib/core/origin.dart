@@ -53,10 +53,7 @@ class RecordIdentity {
 }
 
 class OriginResolver {
-  const OriginResolver({
-    this.rules = IdRules.verified,
-    this.now,
-  });
+  const OriginResolver({this.rules = IdRules.verified, this.now});
 
   final IdRules rules;
   final DateTime Function()? now;
@@ -97,7 +94,8 @@ class OriginResolver {
 
   bool _plausible(int epochMs) {
     final DateTime current = (now ?? DateTime.now)();
-    final int upper = current.millisecondsSinceEpoch + const Duration(days: 1).inMilliseconds;
+    final int upper =
+        current.millisecondsSinceEpoch + const Duration(days: 1).inMilliseconds;
     return epochMs >= _minEpochMs && epochMs <= upper;
   }
 }
@@ -107,8 +105,5 @@ Map<String, dynamic> originForNewRecord({
   required String deviceId,
   required int createdAtMs,
 }) {
-  return <String, dynamic>{
-    'deviceId': deviceId,
-    'createdAt': createdAtMs,
-  };
+  return <String, dynamic>{'deviceId': deviceId, 'createdAt': createdAtMs};
 }

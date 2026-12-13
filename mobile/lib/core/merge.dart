@@ -12,6 +12,11 @@ library;
 import 'origin.dart';
 import 'schema.dart';
 
+/// 顶层目标顺序的调整时间（毫秒），随快照 extra 字段原样透传。
+///
+/// 顶层方向没有父节点，拖拽排序后用它记录本次调整时间，跨端合并时据此裁决顺序。
+const String kGoalOrderField = '__goalOrderAt';
+
 class MergeConflict {
   const MergeConflict({
     required this.module,
@@ -30,12 +35,12 @@ class MergeConflict {
   final Map<String, dynamic> remote;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'module': module,
-        'id': id,
-        'reason': reason,
-        'local': local,
-        'remote': remote,
-      };
+    'module': module,
+    'id': id,
+    'reason': reason,
+    'local': local,
+    'remote': remote,
+  };
 }
 
 class MergeStats {
@@ -48,14 +53,14 @@ class MergeStats {
   int tombstoned = 0;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'identical': identical,
-        'adoptedRemote': adoptedRemote,
-        'keptLocal': keptLocal,
-        'remoteOnly': remoteOnly,
-        'localOnly': localOnly,
-        'conflicts': conflicts,
-        'tombstoned': tombstoned,
-      };
+    'identical': identical,
+    'adoptedRemote': adoptedRemote,
+    'keptLocal': keptLocal,
+    'remoteOnly': remoteOnly,
+    'localOnly': localOnly,
+    'conflicts': conflicts,
+    'tombstoned': tombstoned,
+  };
 }
 
 class MergeOutcome {
@@ -64,12 +69,20 @@ class MergeOutcome {
     required this.conflicts,
     required this.logs,
     required this.stats,
+    required this.changedVsLocal,
+    required this.changedVsRemote,
   });
 
   final Snapshot snapshot;
   final List<MergeConflict> conflicts;
   final List<String> logs;
   final MergeStats stats;
+
+  /// 合并结果与本机数据是否不同（需要落盘）。
+  final bool changedVsLocal;
+
+  /// 合并结果与远端数据是否不同（需要上传）。
+  final bool changedVsRemote;
 }
 
 class MergeEngine {
@@ -82,8 +95,10 @@ class MergeEngine {
     final List<MergeConflict> conflicts = <MergeConflict>[];
     final List<String> logs = <String>[];
 
-    final List<Map<String, dynamic>> tombstones =
-        _mergeTombstones(local.tombstones, remote.tombstones);
+    final List<Map<String, dynamic>> tombstones = _mergeTombstones(
+      local.tombstones,
+      remote.tombstones,
+    );
     final Set<String> dead = <String>{
       for (final Map<String, dynamic> t in tombstones)
         tombstoneKey('${t['type']}', '${t['id']}'),
@@ -94,10 +109,36 @@ class MergeEngine {
     for (final String module in kModules) {
       final List<Map<String, dynamic>> localList = local.records(module);
       final List<Map<String, dynamic>> remoteList = remote.records(module);
-      data[module] = module == 'goal'
-          ? _mergeNodes(localList, remoteList, dead, stats, conflicts, logs)
-          : _mergeRecords(
-              module, localList, remoteList, dead, stats, conflicts, logs);
+      if (module == 'goal') {
+        final bool localBase = _goalOrderLocalBase(
+          localList,
+          remoteList,
+          local,
+          remote,
+          stats,
+          conflicts,
+          logs,
+        );
+        data[module] = _mergeNodes(
+          localList,
+          remoteList,
+          dead,
+          stats,
+          conflicts,
+          logs,
+          localBase: localBase,
+        );
+      } else {
+        data[module] = _mergeRecords(
+          module,
+          localList,
+          remoteList,
+          dead,
+          stats,
+          conflicts,
+          logs,
+        );
+      }
     }
 
     return MergeOutcome(
@@ -105,11 +146,13 @@ class MergeEngine {
         data: data,
         tombstones: tombstones,
         version: local.version,
-        extra: local.extra,
+        extra: _mergeExtra(local.extra, remote.extra),
       ),
       conflicts: conflicts,
       logs: logs,
       stats: stats,
+      changedVsLocal: !_sameAsSnapshot(data, tombstones, local),
+      changedVsRemote: !_sameAsSnapshot(data, tombstones, remote),
     );
   }
 
@@ -217,13 +260,15 @@ class MergeEngine {
     } else if (localId.key != remoteId.key) {
       // 身份不同＝撞号：双方保留、不比较时间。
       stats.conflicts++;
-      conflicts.add(MergeConflict(
-        module: module,
-        id: id,
-        reason: 'identity-mismatch',
-        local: local,
-        remote: remote,
-      ));
+      conflicts.add(
+        MergeConflict(
+          module: module,
+          id: id,
+          reason: 'identity-mismatch',
+          local: local,
+          remote: remote,
+        ),
+      );
       return local;
     }
 
@@ -239,55 +284,190 @@ class MergeEngine {
 
     // 同身份、同 updatedAt、内容不同：真实的修改冲突，保留本机。
     stats.conflicts++;
-    conflicts.add(MergeConflict(
-      module: module,
-      id: id,
-      reason: 'same-updatedAt',
-      local: local,
-      remote: remote,
-    ));
+    conflicts.add(
+      MergeConflict(
+        module: module,
+        id: id,
+        reason: 'same-updatedAt',
+        local: local,
+        remote: remote,
+      ),
+    );
     return local;
   }
 
+  /// 顶层方向没有父节点，顺序分歧由快照 `extra.__goalOrderAt` 裁决。
+  ///
+  /// 只有「两侧共有的顶层节点相对顺序不同」才算顺序分歧；单纯新增节点不算，
+  /// 避免把普通新增误判成排序冲突。
+  bool _goalOrderLocalBase(
+    List<Map<String, dynamic>> local,
+    List<Map<String, dynamic>> remote,
+    Snapshot localSnapshot,
+    Snapshot remoteSnapshot,
+    MergeStats stats,
+    List<MergeConflict> conflicts,
+    List<String> logs,
+  ) {
+    final List<String> localIds = <String>[for (final n in local) idOf(n)];
+    final List<String> remoteIds = <String>[for (final n in remote) idOf(n)];
+    final Set<String> localSet = localIds.toSet();
+    final Set<String> remoteSet = remoteIds.toSet();
+    final List<String> sharedLocal = <String>[
+      for (final String id in localIds)
+        if (remoteSet.contains(id)) id,
+    ];
+    final List<String> sharedRemote = <String>[
+      for (final String id in remoteIds)
+        if (localSet.contains(id)) id,
+    ];
+    if (deepEquals(sharedLocal, sharedRemote)) return true;
+
+    final int localAt = _orderAt(localSnapshot.extra[kGoalOrderField]);
+    final int remoteAt = _orderAt(remoteSnapshot.extra[kGoalOrderField]);
+    if (remoteAt > localAt) {
+      stats.adoptedRemote++;
+      logs.add('goal：顶层顺序按 $kGoalOrderField 取远端');
+      return false;
+    }
+    if (localAt > remoteAt) {
+      stats.keptLocal++;
+      logs.add('goal：顶层顺序按 $kGoalOrderField 保留本机');
+      return true;
+    }
+
+    // 两侧都没有更新的顺序时间却顺序不同：记为修改冲突并保留本机。
+    stats.conflicts++;
+    conflicts.add(
+      MergeConflict(
+        module: 'goal',
+        id: kGoalOrderField,
+        reason: 'same-updatedAt',
+        local: <String, dynamic>{'order': localIds},
+        remote: <String, dynamic>{'order': remoteIds},
+      ),
+    );
+    return true;
+  }
+
+  int _orderAt(Object? raw) {
+    if (raw is num) return raw.toInt();
+    if (raw is String) {
+      return int.tryParse(raw) ??
+          DateTime.tryParse(raw)?.millisecondsSinceEpoch ??
+          0;
+    }
+    return 0;
+  }
+
+  /// 子节点顺序只比较 ID 序列，不比较子节点自身的 `updatedAt`。
+  bool _sameOrder(
+    List<Map<String, dynamic>> a,
+    List<Map<String, dynamic>> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (idOf(a[i]) != idOf(b[i])) return false;
+    }
+    return true;
+  }
+
+  /// extra 以本机为准，远端补充本机没有的字段；`__goalOrderAt` 取较大值。
+  Map<String, dynamic> _mergeExtra(
+    Map<String, dynamic> local,
+    Map<String, dynamic> remote,
+  ) {
+    final Map<String, dynamic> out = <String, dynamic>{...remote, ...local};
+    final int localAt = _orderAt(local[kGoalOrderField]);
+    final int remoteAt = _orderAt(remote[kGoalOrderField]);
+    final int at = localAt > remoteAt ? localAt : remoteAt;
+    if (at > 0) out[kGoalOrderField] = at;
+    return out;
+  }
+
+  bool _sameAsSnapshot(
+    Map<String, List<Map<String, dynamic>>> data,
+    List<Map<String, dynamic>> tombstones,
+    Snapshot other,
+  ) {
+    if (!deepEquals(tombstones, other.tombstones)) return false;
+    for (final String module in kModules) {
+      if (!deepEquals(
+        data[module] ?? const <Map<String, dynamic>>[],
+        other.data[module] ?? const <Map<String, dynamic>>[],
+      )) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /// goal 按节点 ID 递归合并（PRD §7.3）；删除清单命中节点时整棵子树丢弃。
+  ///
+  /// [localBase] 决定子顺序以哪一侧为基准：胜出侧顺序优先，另一侧独有的
+  /// 子节点按对方顺序追加到尾部，再递归套用同一规则。
   List<Map<String, dynamic>> _mergeNodes(
     List<Map<String, dynamic>> local,
     List<Map<String, dynamic>> remote,
     Set<String> dead,
     MergeStats stats,
     List<MergeConflict> conflicts,
-    List<String> logs,
-  ) {
+    List<String> logs, {
+    required bool localBase,
+  }) {
+    final Map<String, Map<String, dynamic>> localById =
+        <String, Map<String, dynamic>>{for (final l in local) idOf(l): l};
     final Map<String, Map<String, dynamic>> remoteById =
         <String, Map<String, dynamic>>{for (final r in remote) idOf(r): r};
+    final List<Map<String, dynamic>> base = localBase ? local : remote;
+    final List<Map<String, dynamic>> other = localBase ? remote : local;
+    final Map<String, Map<String, dynamic>> otherById =
+        localBase ? remoteById : localById;
     final Set<String> handled = <String>{};
     final List<Map<String, dynamic>> out = <Map<String, dynamic>>[];
 
-    for (final Map<String, dynamic> l in local) {
-      final String id = idOf(l);
+    for (final Map<String, dynamic> node in base) {
+      final String id = idOf(node);
       handled.add(id);
       if (dead.contains(tombstoneKey('goal', id))) {
         stats.tombstoned++;
         continue;
       }
-      final Map<String, dynamic>? r = remoteById[id];
-      if (r == null) {
-        out.add(_pruneDead(l, dead, stats));
-        stats.localOnly++;
+      final Map<String, dynamic>? otherNode = otherById[id];
+      if (otherNode == null) {
+        out.add(_pruneDead(node, dead, stats));
+        if (localBase) {
+          stats.localOnly++;
+        } else {
+          stats.remoteOnly++;
+        }
         continue;
       }
-      out.add(_resolveNode(l, r, dead, stats, conflicts, logs));
+      out.add(
+        _resolveNode(
+          localBase ? node : otherNode,
+          localBase ? otherNode : node,
+          dead,
+          stats,
+          conflicts,
+          logs,
+        ),
+      );
     }
 
-    for (final Map<String, dynamic> r in remote) {
-      final String id = idOf(r);
+    for (final Map<String, dynamic> node in other) {
+      final String id = idOf(node);
       if (handled.contains(id)) continue;
       if (dead.contains(tombstoneKey('goal', id))) {
         stats.tombstoned++;
         continue;
       }
-      out.add(_pruneDead(r, dead, stats));
-      stats.remoteOnly++;
+      out.add(_pruneDead(node, dead, stats));
+      if (localBase) {
+        stats.remoteOnly++;
+      } else {
+        stats.localOnly++;
+      }
     }
     return out;
   }
@@ -303,57 +483,110 @@ class MergeEngine {
     final String id = idOf(local);
     final List<Map<String, dynamic>> localChildren = _children(local);
     final List<Map<String, dynamic>> remoteChildren = _children(remote);
+    final bool sameContent = contentEquals(
+      local,
+      remote,
+      ignore: const <String>{'children'},
+    );
+    final bool sameOrder = _sameOrder(localChildren, remoteChildren);
 
-    Map<String, dynamic> base;
-    if (contentEquals(local, remote, ignore: const <String>{'children'})) {
+    bool localBase;
+    if (sameContent && sameOrder) {
+      // 内容与子顺序都相同：未变。
       stats.identical++;
-      base = Map<String, dynamic>.of(local);
+      localBase = true;
+    } else if (sameContent) {
+      // 只有子顺序不同：按父节点 updatedAt 裁决。
+      final int cmp = compareUpdatedAt(local, remote);
+      if (cmp < 0) {
+        stats.adoptedRemote++;
+        localBase = false;
+      } else if (cmp > 0) {
+        stats.keptLocal++;
+        localBase = true;
+      } else {
+        stats.conflicts++;
+        conflicts.add(
+          MergeConflict(
+            module: 'goal',
+            id: id,
+            reason: 'same-updatedAt',
+            local: local,
+            remote: remote,
+          ),
+        );
+        localBase = true;
+      }
     } else {
+      // 内容不同：先判身份，再按 updatedAt 裁决。
       final RecordIdentity localId = resolver.resolve('goal', local);
       final RecordIdentity remoteId = resolver.resolve('goal', remote);
       if (localId.source == IdentitySource.unknown ||
           remoteId.source == IdentitySource.unknown) {
         logs.add('goal/$id：身份未知，降级按 updatedAt 裁决');
+        localBase = _newerIsLocal(local, remote, stats, conflicts);
       } else if (localId.key != remoteId.key) {
+        // 身份不同＝撞号：保留本机，子节点仍按同一规则合并。
         stats.conflicts++;
-        conflicts.add(MergeConflict(
-          module: 'goal',
-          id: id,
-          reason: 'identity-mismatch',
-          local: local,
-          remote: remote,
-        ));
-        base = Map<String, dynamic>.of(local);
-        base['children'] = _mergeNodes(
-            localChildren, remoteChildren, dead, stats, conflicts, logs);
-        return base;
-      }
-
-      final int cmp = compareUpdatedAt(local, remote);
-      if (cmp < 0) {
-        stats.adoptedRemote++;
-        base = Map<String, dynamic>.of(remote);
-      } else if (cmp > 0) {
-        stats.keptLocal++;
-        base = Map<String, dynamic>.of(local);
+        conflicts.add(
+          MergeConflict(
+            module: 'goal',
+            id: id,
+            reason: 'identity-mismatch',
+            local: local,
+            remote: remote,
+          ),
+        );
+        localBase = true;
       } else {
-        stats.conflicts++;
-        conflicts.add(MergeConflict(
-          module: 'goal',
-          id: id,
-          reason: 'same-updatedAt',
-          local: local,
-          remote: remote,
-        ));
-        base = Map<String, dynamic>.of(local);
+        localBase = _newerIsLocal(local, remote, stats, conflicts);
       }
     }
 
+    final Map<String, dynamic> base = Map<String, dynamic>.of(
+      localBase ? local : remote,
+    );
     if (localChildren.isNotEmpty || remoteChildren.isNotEmpty) {
-      base['children'] =
-          _mergeNodes(localChildren, remoteChildren, dead, stats, conflicts, logs);
+      base['children'] = _mergeNodes(
+        localChildren,
+        remoteChildren,
+        dead,
+        stats,
+        conflicts,
+        logs,
+        localBase: localBase,
+      );
     }
     return base;
+  }
+
+  /// 按父节点 `updatedAt` 裁决，相同则记 `same-updatedAt` 冲突并保留本机。
+  bool _newerIsLocal(
+    Map<String, dynamic> local,
+    Map<String, dynamic> remote,
+    MergeStats stats,
+    List<MergeConflict> conflicts,
+  ) {
+    final int cmp = compareUpdatedAt(local, remote);
+    if (cmp < 0) {
+      stats.adoptedRemote++;
+      return false;
+    }
+    if (cmp > 0) {
+      stats.keptLocal++;
+      return true;
+    }
+    stats.conflicts++;
+    conflicts.add(
+      MergeConflict(
+        module: 'goal',
+        id: idOf(local),
+        reason: 'same-updatedAt',
+        local: local,
+        remote: remote,
+      ),
+    );
+    return true;
   }
 
   List<Map<String, dynamic>> _children(Map<String, dynamic> node) {

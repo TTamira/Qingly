@@ -27,9 +27,26 @@ class RecordFactory {
       'space': 'work',
       'createdAt': iso,
       'updatedAt': iso,
-      'origin': originForNewRecord(deviceId: deviceId, createdAtMs: createdAtMs),
+      'origin': originForNewRecord(
+        deviceId: deviceId,
+        createdAtMs: createdAtMs,
+      ),
       ...fields,
     };
+  }
+
+  /// 新增目标节点 ID：沿用桌面端 `Date.now()*10 + 序号`（原型 `newGoalId`）。
+  int createGoalId({required Iterable<String> existingIds}) {
+    final Set<String> taken = existingIds.toSet();
+    final int base = DateTime.now().millisecondsSinceEpoch * 10;
+    for (int i = 0; i < 10; i++) {
+      if (!taken.contains('${base + i}')) return base + i;
+    }
+    int candidate = base + 10;
+    while (taken.contains('$candidate')) {
+      candidate++;
+    }
+    return candidate;
   }
 
   /// 新建 ID 为 `Date.now()` 裸毫秒（数字，与桌面端一致）；本机已知撞号时递增重试（PRD §4.3）。
@@ -42,6 +59,33 @@ class RecordFactory {
     }
     return candidate;
   }
+}
+
+/// 快照内全部记录 ID（含目标子树），新建时避免撞号。
+Set<String> allIds(Snapshot snapshot) {
+  final Set<String> ids = <String>{};
+  for (final String module in kModules) {
+    if (module == 'goal') continue;
+    for (final Map<String, dynamic> record in snapshot.records(module)) {
+      ids.add(idOf(record));
+    }
+  }
+
+  void walk(List<Map<String, dynamic>> nodes) {
+    for (final Map<String, dynamic> node in nodes) {
+      ids.add(idOf(node));
+      final Object? children = node['children'];
+      if (children is! List) continue;
+      final List<Map<String, dynamic>> list = children
+          .map((Object? child) => asRecordMap(child))
+          .whereType<Map<String, dynamic>>()
+          .toList();
+      walk(list);
+    }
+  }
+
+  walk(snapshot.records('goal'));
+  return ids;
 }
 
 /// 在快照中删除记录：物理移除 + 顶层 `__tombstones` 登记。
@@ -67,11 +111,11 @@ Snapshot deleteFromSnapshot(
   );
 
   if (module == 'goal') {
-    final List<String> removed =
-        _removeGoalNode(result.records('goal'), id);
+    final List<String> removed = _removeGoalNode(result.records('goal'), id);
     for (final String nodeId in removed) {
-      result.tombstones
-          .add(makeTombstone(type: 'goal', id: nodeId, deletedAt: deletedAt, src: src));
+      result.tombstones.add(
+        makeTombstone(type: 'goal', id: nodeId, deletedAt: deletedAt, src: src),
+      );
     }
     return result;
   }
@@ -80,8 +124,9 @@ Snapshot deleteFromSnapshot(
   final int before = list.length;
   list.removeWhere((Map<String, dynamic> record) => idOf(record) == id);
   if (list.length != before) {
-    result.tombstones
-        .add(makeTombstone(type: module, id: id, deletedAt: deletedAt, src: src));
+    result.tombstones.add(
+      makeTombstone(type: module, id: id, deletedAt: deletedAt, src: src),
+    );
   }
   return result;
 }

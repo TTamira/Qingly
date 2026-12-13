@@ -11,10 +11,21 @@ const String kAppTag = 'personal-workbench';
 const int kSnapshotVersion = 1;
 
 /// 同步快照只包含的工作区业务模块（PRD §4.6）。
-const List<String> kModules = <String>['todo', 'schedule', 'goal', 'review', 'idea'];
+const List<String> kModules = <String>[
+  'todo',
+  'schedule',
+  'goal',
+  'review',
+  'idea',
+];
 
 /// 记录级元数据；比较「业务内容是否相同」时忽略这些字段。
-const Set<String> kMetaFields = <String>{'updatedAt', 'version', 'origin', 'deletedAt'};
+const Set<String> kMetaFields = <String>{
+  'updatedAt',
+  'version',
+  'origin',
+  'deletedAt',
+};
 
 class SchemaException implements Exception {
   const SchemaException(this.message);
@@ -50,8 +61,11 @@ bool contentEquals(
   Map<String, dynamic> b, {
   Set<String> ignore = const <String>{},
 }) {
-  return _deepEquals(_strip(a, ignore), _strip(b, ignore));
+  return deepEquals(_strip(a, ignore), _strip(b, ignore));
 }
+
+/// 深度比较任意 JSON 值（含数组顺序）。
+bool deepEquals(Object? a, Object? b) => _deepEquals(a, b);
 
 Map<String, dynamic> _strip(Map<String, dynamic> src, Set<String> ignore) {
   final Map<String, dynamic> out = <String, dynamic>{};
@@ -102,9 +116,9 @@ class Snapshot {
     List<Map<String, dynamic>>? tombstones,
     this.version = kSnapshotVersion,
     Map<String, dynamic>? extra,
-  })  : data = data ?? <String, List<Map<String, dynamic>>>{},
-        tombstones = tombstones ?? <Map<String, dynamic>>[],
-        extra = extra ?? <String, dynamic>{};
+  }) : data = data ?? <String, List<Map<String, dynamic>>>{},
+       tombstones = tombstones ?? <Map<String, dynamic>>[],
+       extra = extra ?? <String, dynamic>{};
 
   factory Snapshot.empty() => Snapshot();
 
@@ -141,7 +155,10 @@ class Snapshot {
 
     final Map<String, dynamic> extra = <String, dynamic>{};
     json.forEach((String key, Object? value) {
-      if (key == 'app' || key == 'version' || key == 'data' || key == '__tombstones') {
+      if (key == 'app' ||
+          key == 'version' ||
+          key == 'data' ||
+          key == '__tombstones') {
         return;
       }
       extra[key] = value;
@@ -162,6 +179,26 @@ class Snapshot {
 
   List<Map<String, dynamic>> records(String module) =>
       data.putIfAbsent(module, () => <Map<String, dynamic>>[]);
+
+  /// 浅层复制模块列表与记录，供「修改后整体替换」使用，避免就地改写入参快照。
+  Snapshot copy() {
+    return Snapshot(
+      data: <String, List<Map<String, dynamic>>>{
+        for (final String key in data.keys)
+          key: <Map<String, dynamic>>[
+            for (final Map<String, dynamic> record
+                in data[key] ?? const <Map<String, dynamic>>[])
+              Map<String, dynamic>.of(record),
+          ],
+      },
+      tombstones: <Map<String, dynamic>>[
+        for (final Map<String, dynamic> item in tombstones)
+          Map<String, dynamic>.of(item),
+      ],
+      version: version,
+      extra: Map<String, dynamic>.of(extra),
+    );
+  }
 
   Map<String, dynamic> toJson() {
     final Map<String, dynamic> out = <String, dynamic>{
