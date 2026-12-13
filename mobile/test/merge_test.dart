@@ -41,6 +41,7 @@ Snapshot snapshot({
   List<Map<String, dynamic>> todo = const <Map<String, dynamic>>[],
   List<Map<String, dynamic>> goal = const <Map<String, dynamic>>[],
   List<Map<String, dynamic>> tombstones = const <Map<String, dynamic>>[],
+  Map<String, dynamic> extra = const <String, dynamic>{},
 }) {
   return Snapshot(
     data: <String, List<Map<String, dynamic>>>{
@@ -48,8 +49,15 @@ Snapshot snapshot({
       'goal': List<Map<String, dynamic>>.of(goal),
     },
     tombstones: List<Map<String, dynamic>>.of(tombstones),
+    extra: Map<String, dynamic>.of(extra),
   );
 }
+
+List<String> childIds(Map<String, dynamic> node) => <String>[
+  for (final dynamic child in (node['children'] as List<dynamic>? ??
+      const <dynamic>[]))
+    idOf(asRecordMap(child)!),
+];
 
 void main() {
   const MergeEngine engine = MergeEngine();
@@ -187,6 +195,142 @@ void main() {
     );
     final Map<String, dynamic> root = out.snapshot.records('goal').single;
     expect((root['children'] as List<dynamic>), isEmpty);
+  });
+
+  test('goal 子顺序不同、父 updatedAt 不同：取较新一方的顺序', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(goal: <Map<String, dynamic>>[
+        goalNode('10', updatedAt: '2026-11-01T00:00:00.000Z',
+            children: <Map<String, dynamic>>[goalNode('11'), goalNode('12')]),
+      ]),
+      snapshot(goal: <Map<String, dynamic>>[
+        goalNode('10', updatedAt: '2026-11-02T00:00:00.000Z',
+            children: <Map<String, dynamic>>[goalNode('12'), goalNode('11')]),
+      ]),
+    );
+    final Map<String, dynamic> root = out.snapshot.records('goal').single;
+    expect(childIds(root), <String>['12', '11']);
+    expect(out.stats.adoptedRemote, 1);
+    expect(out.conflicts, isEmpty);
+  });
+
+  test('goal 只有子顺序不同、父 updatedAt 相同：记冲突并保留本机顺序', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(goal: <Map<String, dynamic>>[
+        goalNode('10',
+            children: <Map<String, dynamic>>[goalNode('11'), goalNode('12')]),
+      ]),
+      snapshot(goal: <Map<String, dynamic>>[
+        goalNode('10',
+            children: <Map<String, dynamic>>[goalNode('12'), goalNode('11')]),
+      ]),
+    );
+    final Map<String, dynamic> root = out.snapshot.records('goal').single;
+    expect(childIds(root), <String>['11', '12']);
+    expect(out.conflicts.single.reason, 'same-updatedAt');
+    expect(out.conflicts.single.id, '10');
+  });
+
+  test('goal 内容与顺序都不同：胜出侧顺序优先，另一侧独有子节点追加尾部', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(goal: <Map<String, dynamic>>[
+        goalNode('10', title: '本机父',
+            updatedAt: '2026-11-03T00:00:00.000Z',
+            children: <Map<String, dynamic>>[goalNode('11'), goalNode('12')]),
+      ]),
+      snapshot(goal: <Map<String, dynamic>>[
+        goalNode('10', title: '远端父',
+            updatedAt: '2026-11-01T00:00:00.000Z',
+            children: <Map<String, dynamic>>[goalNode('12'), goalNode('13')]),
+      ]),
+    );
+    final Map<String, dynamic> root = out.snapshot.records('goal').single;
+    expect(root['title'], '本机父');
+    expect(childIds(root), <String>['11', '12', '13']);
+    expect(out.stats.keptLocal, 1);
+  });
+
+  test('goal 顶层顺序：__goalOrderAt 较大的一侧优先，并随 extra 透传', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(
+        goal: <Map<String, dynamic>>[goalNode('g1'), goalNode('g2')],
+        extra: <String, dynamic>{kGoalOrderField: 100},
+      ),
+      snapshot(
+        goal: <Map<String, dynamic>>[goalNode('g2'), goalNode('g1')],
+        extra: <String, dynamic>{kGoalOrderField: 200},
+      ),
+    );
+    expect(
+      out.snapshot.records('goal').map(idOf),
+      <String>['g2', 'g1'],
+    );
+    expect(out.snapshot.extra[kGoalOrderField], 200);
+    expect(out.snapshot.toJson()[kGoalOrderField], 200);
+    expect(out.stats.adoptedRemote, 1);
+    expect(out.conflicts, isEmpty);
+  });
+
+  test('goal 顶层顺序：两侧 __goalOrderAt 相同则记冲突并保留本机顺序', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(
+        goal: <Map<String, dynamic>>[goalNode('g1'), goalNode('g2')],
+        extra: <String, dynamic>{kGoalOrderField: 100},
+      ),
+      snapshot(
+        goal: <Map<String, dynamic>>[goalNode('g2'), goalNode('g1')],
+        extra: <String, dynamic>{kGoalOrderField: 100},
+      ),
+    );
+    expect(out.snapshot.records('goal').map(idOf), <String>['g1', 'g2']);
+    expect(out.conflicts.single.id, kGoalOrderField);
+    expect(out.conflicts.single.reason, 'same-updatedAt');
+  });
+
+  test('goal 顶层只新增节点不算顺序分歧', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(goal: <Map<String, dynamic>>[goalNode('g1')]),
+      snapshot(
+        goal: <Map<String, dynamic>>[goalNode('g1'), goalNode('g2')],
+        extra: <String, dynamic>{kGoalOrderField: 200},
+      ),
+    );
+    expect(out.snapshot.records('goal').map(idOf), <String>['g1', 'g2']);
+    expect(out.conflicts, isEmpty);
+    expect(out.stats.remoteOnly, 1);
+  });
+
+  test('extra 字段透传：远端独有字段保留，__goalOrderAt 取较大值', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(
+        goal: <Map<String, dynamic>>[goalNode('g1')],
+        extra: <String, dynamic>{kGoalOrderField: 300, 'localOnly': 1},
+      ),
+      snapshot(
+        goal: <Map<String, dynamic>>[goalNode('g1')],
+        extra: <String, dynamic>{kGoalOrderField: 200, 'remoteOnly': 'x'},
+      ),
+    );
+    expect(out.snapshot.extra['remoteOnly'], 'x');
+    expect(out.snapshot.extra['localOnly'], 1);
+    expect(out.snapshot.extra[kGoalOrderField], 300);
+    expect(out.conflicts, isEmpty);
+  });
+
+  test('顺序类差异会反映为「与远端不同」，避免本机胜出时不上传', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(goal: <Map<String, dynamic>>[
+        goalNode('10', updatedAt: '2026-11-05T00:00:00.000Z',
+            children: <Map<String, dynamic>>[goalNode('11'), goalNode('12')]),
+      ]),
+      snapshot(goal: <Map<String, dynamic>>[
+        goalNode('10',
+            children: <Map<String, dynamic>>[goalNode('12'), goalNode('11')]),
+      ]),
+    );
+    expect(out.stats.keptLocal, 1);
+    expect(out.changedVsLocal, isFalse);
+    expect(out.changedVsRemote, isTrue);
   });
 
   test('身份解析不写回：旧记录解析后仍无 origin 字段', () {
