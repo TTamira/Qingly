@@ -24,3 +24,5 @@ log = "0.4"
 tauri = { version = "2.12.4", features = ["devtools"] }
 tauri-plugin-log = "2"
 tauri-plugin-dialog = "2"
+ureq = "2.12"
+keyring = { version = "3", features = ["windows-native"] }

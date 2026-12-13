@@ -701,18 +701,19 @@
   .cal-cell .cflag.off { color:var(--danger); background:var(--danger-muted); }
   .cal-cell .cflag.work { color:var(--module-2); background:color-mix(in srgb, var(--module-2) 14%, transparent); }
   .cal-cell .ch { display:block; font-size:9.5px; line-height:1.2; font-weight:700; color:var(--danger); margin-top:20px; padding-right:16px; }
-  /* 内容区限高 = 2整行(14px×2) + 1px gap，保证整行截断，绝不出现半行残影 */
-  .cal-cell .cevt-l { display:flex; flex-direction:column; gap:1px; margin-top:20px; overflow:hidden; max-height:29px; }
+  /* 内容区只占一行：正常字号 + 单行省略，剩余条数用右下角 +N 提示 */
+  .cal-cell .cevt-l { display:flex; flex-direction:column; gap:1px; margin-top:20px; overflow:hidden; max-height:19px; }
   .cal-cell .cevt { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:100%;
-    font-size:10px; line-height:14px; font-weight:600; color:var(--text); border-radius:0; padding:0 2px; }
-  .cal-cell .cevt.more { color:var(--text-tertiary); background:transparent; font-weight:700; }
+    font-size:11px; line-height:15px; font-weight:600; color:var(--text); border-radius:0; padding:0 2px; }
+  .cal-cell.has-more .cevt { padding-right:20px; }
   .cal-cell .cevt.done { text-decoration:line-through; color:var(--text-secondary); }
   /* 排期：一条排期一根通栏色条 + 标题，颜色按分类从主题色取，同分类多条用深浅区分 */
   .cal-cell .csch { display:flex; flex-direction:column; gap:0; overflow:hidden; }
   .cal-cell .csch-bar { display:block; height:3px; border-radius:2px; }
   .cal-cell .csch-t { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
-    font-size:10px; line-height:11px; font-weight:600; color:var(--text); }
-  .cal-cell .cmore { position:absolute; right:4px; bottom:3px; z-index:2; font-size:9.5px; font-weight:700;
+    font-size:11px; line-height:14px; font-weight:600; color:var(--text); }
+  .cal-cell.has-more .csch-t { padding-right:20px; }
+  .cal-cell .cmore { position:absolute; right:4px; bottom:4px; z-index:2; font-size:9.5px; font-weight:700;
     color:var(--text-tertiary); background:var(--surface-card); padding:0 3px; border-radius:3px; }
   /* 日期回看弹层 */
   .dpop-dow { font-size:12px; font-weight:600; color:var(--text-tertiary); }
@@ -891,15 +892,26 @@
   .goal-tree { display:flex; flex-direction:column; gap:14px; }
   .gdir { background:var(--surface-card); border:1px solid var(--border); border-radius:var(--radius-card); box-shadow:var(--shadow-card); padding:8px 10px; cursor:grab; transition:opacity .15s, box-shadow .15s; }
   .gdir.dragging { opacity:.35; cursor:grabbing; }
-  .gdir.drag-over { box-shadow:0 -3px 0 var(--accent); }
+  /* 同级排序：只给上/下插入线，不再表示“拖入即变子节点” */
+  .gdir.drop-before { box-shadow:0 -3px 0 var(--accent), var(--shadow-card); }
+  .gdir.drop-after { box-shadow:0 3px 0 var(--accent), var(--shadow-card); }
+  .gdir.drop-forbid { outline:2px dashed var(--danger); outline-offset:-2px; }
   .gdir > .gnode:first-child > .grow .gname { font-size:15px; }
   .gempty { padding:44px 20px; text-align:center; color:var(--text-secondary); background:var(--surface-card); border:1px solid var(--border); border-radius:var(--radius-card); box-shadow:var(--shadow-card); }
   .grow { display:flex; align-items:center; gap:9px; padding:10px 8px; border-radius:11px; transition:background .14s; }
   .grow:hover { background:var(--surface-nested); }
-  /* 节点标题行拖拽：拖到另一节点上=成为其最后一个子节点 */
+  /* 节点标题行拖拽：只在同级兄弟之间排序（上/下插入线） */
   .grow[data-grow] { cursor:grab; }
   .grow.dragging { opacity:.35; }
-  .grow.drag-over { outline:2px dashed var(--accent); outline-offset:-2px; background:var(--accent-muted); }
+  .grow.drop-before { box-shadow:inset 0 3px 0 var(--accent); }
+  .grow.drop-after { box-shadow:inset 0 -3px 0 var(--accent); }
+  .grow.drop-forbid { outline:2px dashed var(--danger); outline-offset:-2px; }
+  /* 执行任务行：同样只支持同一条目标下的排序 */
+  .gtask[draggable] { cursor:grab; }
+  .gtask.dragging { opacity:.35; }
+  .gtask.drop-before { box-shadow:inset 0 2px 0 var(--accent); }
+  .gtask.drop-after { box-shadow:inset 0 -2px 0 var(--accent); }
+  .gtask.drop-forbid { outline:2px dashed var(--danger); outline-offset:-2px; }
   .grow .gcar { width:26px; height:26px; flex:0 0 auto; border:none; background:transparent; color:var(--text-tertiary);
     cursor:pointer; display:grid; place-items:center; border-radius:8px; transition:transform .2s, background .14s, color .14s; outline:none; }
   .grow .gcar:hover { background:var(--accent-muted); color:var(--accent); }
@@ -1322,6 +1334,8 @@ function todoApplies(t,iso){ return !isRepeat(t)||repActive(t,iso||today()); }
    目标树拆出的「执行任务」默认 sched=false，只属于目标树，主动「安排」后才进今日计划。
    sched 只影响展示与每日安排，不影响任务归属与目标进度（nodePct 不看它）。 */
 function inPlan(t){ return !!t && t.sched!==false; }
+/* 今日计划展示顺序：已完成的沉底，未完成的保持原有先后；只影响渲染，不改存储顺序与统计 */
+function todoOrder(list){ return list.filter(x=>!todoDone(x)).concat(list.filter(x=>todoDone(x))); }
 function weekDates(){ const d=new Date(today()+"T00:00:00"); d.setDate(d.getDate()-((d.getDay()+6)%7));
   const out=[]; for(let i=0;i<7;i++){ const c=new Date(d); c.setDate(d.getDate()+i); out.push(isoOf(c)); } return out; }
 function repWeekStat(t){ let total=0,done=0;
@@ -1632,6 +1646,24 @@ migrateGoal();
   store.save();   // 启动阶段只 save，不 render（render 等后面的主流程）
 })();
 
+/* 同步元数据兜底：启动后新建/注入的记录补 createdAt/updatedAt/version/deletedAt/space。
+   旧记录不补 origin（身份保持未知，避免两端各写一套 origin 造成撞号）。 */
+(function ensureSyncMeta(){
+  let changed=false;
+  const fixRecord=r=>{
+    if(!r||typeof r!=="object") return;
+    if(!r.createdAt){ r.createdAt=r.date?r.date+"T00:00:00.000Z":new Date().toISOString(); changed=true; }
+    if(!r.updatedAt){ r.updatedAt=r.createdAt; changed=true; }
+    if(typeof r.version!=="number"){ r.version=1; changed=true; }
+    if(!("deletedAt" in r)){ r.deletedAt=null; changed=true; }
+    if(typeof r.space!=="string"){ r.space="work"; changed=true; }
+  };
+  const walk=ns=>(ns||[]).forEach(n=>{ fixRecord(n); walk(n.children); });
+  ["todo","schedule","review","idea"].forEach(k=>(data[k]||[]).forEach(fixRecord));
+  walk(data.goal||[]);
+  if(changed) store.save();
+})();
+
 /* 某个节点下面挂着的「执行任务」= 今日计划数据里关联过来的任务（任意层级都可以挂） */
 function tasksOf(node){ return (data.todo||[]).filter(x=>String(x.goalId)===String(node.id)); }
 const weekTasks=tasksOf;
@@ -1691,19 +1723,31 @@ function weekOptions(dirId){
 function goalSubtreeIds(node){ const ids=[String(node.id)];
   const walk=ns=>(ns||[]).forEach(k=>{ ids.push(String(k.id)); walk(k.children); });
   walk(node.children); return ids; }
-/* 删除节点：只移除树结构；它和所有子项关联的任务一律保留，仅解除关联。
-   解绑后若任务原本未安排（sched===false）则自动转入今日计划，避免变成两处都看不到的隐形孤儿。 */
-function goalRemove(id){ const e=goalIndex()[id]; if(!e) return 0;
+/* 删除节点：目标子树连同挂在上面的任务一起删除（任务写墓碑，与 confirmDelete 的删除路径一致），
+   返回被删内容，供调用方提示与撤销。 */
+function goalRemove(id){ const e=goalIndex()[id]; if(!e) return {goals:0,tasks:[],parentId:"",pos:-1,node:null};
   const ids=new Set(goalSubtreeIds(e.node));
+  ids.forEach(x=>addTombstone("goal",x));   // 删除写墓碑，另一端才会跟着移除
+  const parentId=e.parentNode?String(e.parentNode.id):"";
+  const list=e.parentNode?(e.parentNode.children||[]):(data.goal||[]);
+  const pos=list.findIndex(c=>String(c.id)===String(id));
   if(e.parentNode) e.parentNode.children=(e.parentNode.children||[]).filter(c=>String(c.id)!==String(id));
   else data.goal=(data.goal||[]).filter(c=>String(c.id)!==String(id));
-  let n=0;
-  (data.todo||[]).forEach(t=>{ if(t.goalId&&ids.has(String(t.goalId))){
-    t.goalId="";
-    if(!isRepeat(t)&&t.sched===false) t.sched=true;
-    n++;
-  } });
-  return n;
+  const gone=[];
+  data.todo=(data.todo||[]).filter(t=>{
+    if(t.goalId&&ids.has(String(t.goalId))){ addTombstone("todo",t.id); gone.push(t); return false; }
+    return true;
+  });
+  return {goals:ids.size,tasks:gone,parentId,pos,node:e.node};
+}
+/* 撤销 goalRemove：恢复目标子树与任务，并撤掉对应墓碑 */
+function goalRestore(info){ if(!info||!info.node) return;
+  (function walk(ns){ (ns||[]).forEach(k=>{ dropTombstone("goal",k.id); walk(k.children); }); })([info.node]);
+  let list=data.goal;
+  if(info.parentId){ const pe=goalIndex()[info.parentId]; if(pe){ pe.node.children=pe.node.children||[]; list=pe.node.children; } }
+  list.splice(Math.max(0,Math.min(info.pos,list.length)),0,info.node);
+  info.tasks.forEach(t=>dropTombstone("todo",t.id));
+  data.todo=(data.todo||[]).concat(info.tasks);
 }
 /* ---------- 层级调整：层级由深度推导；升级自动挂最近祖先，降级由用户选择父节点 ---------- */
 function goalDepthOf(node){ const ch=goalChainOf(node&&node.id); return ch.length?ch.length-1:0; }
@@ -1866,7 +1910,7 @@ function goalCount(){
 function goalTreeCount(node){ let c=1; (node.children||[]).forEach(k=>c+=goalTreeCount(k)); return c; }
 function weekDoneCount(){ let c=0; const ix=goalIndex(); Object.values(ix).forEach(e=>{ if(e.node.lv==="week"&&!goalHidden(e.node.id)&&nodePct(e.node)>=100) c++; }); return c; }
 /* 归档节点：只标记 archived，不删数据；子树随之隐藏，恢复后原样回来 */
-function goalArchive(node){ if(!node) return; node.archived=true; node.archivedAt=Date.now(); }
+function goalArchive(node){ if(!node) return; node.archived=true; node.archivedAt=Date.now(); touchRecord(node); }
 function goalUnarchive(node){ if(!node) return; delete node.archived; delete node.archivedAt; }
 function archivedNodes(){ const out=[];
   const walk=(ns,path)=>(ns||[]).forEach(n=>{ if(n.archived) out.push({node:n,path});
@@ -1898,7 +1942,7 @@ let bossPrev = "home";       // 恢复时回到哪个页面
 let clockTimer = null;       // 全局秒级心跳（首页时钟）
 let calYM = null;            // 首页日历当前显示的年月（null = 跟随本月）
 let calSelected = null;      // 首页日历当前选中的日期（ISO 格式，null = 无）
-function persist(){ const ok=store.save(); render(); return ok; }
+function persist(){ const ok=store.save(); render(); try{ qxSync.noteEdit(); }catch(e){} return ok; }
 function pad2(n){ return String(n).padStart(2,"0"); }
 
 /* 当前是第几周（用于首页问候卡） */
@@ -2325,22 +2369,22 @@ function calendarTileHTML(){
     let chips="", more=0, cmore="";
     if(scheds.length){
       const seen={};
-      scheds.slice(0,2).forEach(x=>{
+      scheds.slice(0,1).forEach(x=>{
         const g=x.group||"其他"; seen[g]=(seen[g]||0)+1;
         const base=GRP_COLOR[g]||"var(--module-2)";
         const pct=[88,68,48][(seen[g]-1)%3];
         chips+=`<div class="csch"><i class="csch-bar" style="background:color-mix(in srgb, ${base} ${pct}%, var(--surface-card))"></i><span class="csch-t">${esc(stripN(x.title)||x.title)}</span></div>`;
       });
-      more=Math.max(0,scheds.length-2);
+      more=Math.max(0,scheds.length-1);
       if(more>0) cmore=`<span class="cmore">+${more}</span>`;
     } else {
       const todos=(recs.todo||[]).filter(x=>!x.goalId&&todoApplies(x,iso))
         .sort((a,b)=>String(b.createdAt||b.date||"").localeCompare(String(a.createdAt||a.date||"")));
-      todos.slice(0,2).forEach(x=>chips+=`<span class="cevt ${todoDone(x)?'done':''}" style="--ec:${modOf("todo").color}">${esc(stripN(x.title)||x.title)}</span>`);
-      more=Math.max(0,todos.length-2);
-      if(more>0) chips+=`<span class="cevt more">+${more}</span>`;
+      todos.slice(0,1).forEach(x=>chips+=`<span class="cevt ${todoDone(x)?'done':''}" style="--ec:${modOf("todo").color}">${esc(stripN(x.title)||x.title)}</span>`);
+      more=Math.max(0,todos.length-1);
+      if(more>0) cmore=`<span class="cmore">+${more}</span>`;
     }
-    const cls="cal-cell"+(out?" out":"")+(isToday?" today":"")+(isSel?" selected":"");
+    const cls="cal-cell"+(out?" out":"")+(isToday?" today":"")+(isSel?" selected":"")+(more>0?" has-more":"");
     const dow="日一二三四五六"[cur.getDay()];
     const spTxt=sp?(sp.type==="off"?`${sp.name}，放假`:`${sp.name}调休，要上班`):"";
     const titles=mods.map(mm=>(recs[mm.key]||[])).flat().map(x=>stripN(x.title)||x.title);
@@ -2678,6 +2722,7 @@ function wireHome(){
     if(m.type==="todo"){ todoToggle(x); }
     else if(m.type==="checkin"){ x.log=x.log||{}; const t=today(); x.log[t]?delete x.log[t]:x.log[t]=true; }
     else if(m.type==="schedule"){ x.done=!x.done; }
+    touchRecord(x);
     persist();
   });
   $("#screen").querySelectorAll(".js-pin-inc").forEach(el=>el.onclick=e=>{ e.stopPropagation(); const x=find(el); if(!x) return; x.current=(+x.current||0)+1; persist(); });
@@ -2723,6 +2768,7 @@ function renderModule(key){
   if(groups.length && todoGroup!=="全部") it=it.filter(x=>(x.group||"")===todoGroup);
   const q=searchQ.trim().toLowerCase();
   if(q) it=it.filter(x=>(x.title||"").toLowerCase().includes(q)||(x.note||x.content||"").toLowerCase().includes(q));
+  if(m.type==="todo") it=todoOrder(it);   // 已完成的沉底
 
   let head="";
   if(m.type==="finance"){
@@ -2807,6 +2853,7 @@ function renderModuleResults(key){
   if(groups.length && todoGroup!=="全部") it=it.filter(x=>(x.group||"")===todoGroup);
   const q=searchQ.trim().toLowerCase();
   if(q) it=it.filter(x=>(x.title||"").toLowerCase().includes(q)||(x.note||x.content||"").toLowerCase().includes(q));
+  if(m.type==="todo") it=todoOrder(it);   // 已完成的沉底
   const body = it.length ? it.map(x=>recHTML(m,x)).join("")
     : `<div class="empty"><span class="e">${icon(m.icon,28)}</span><div>${q||todoGroup!=="全部"?'这个分类下还没有记录':'还没有记录，点右上角「新建」添加第一条吧'}</div></div>`;
   const grid=document.querySelector(".rec-grid"); if(grid) grid.innerHTML=body;
@@ -2995,13 +3042,14 @@ function wireModule(key){ const m=modOf(key);
     if(m.type==="todo"){ todoToggle(x); }
     else if(m.type==="checkin"){ x.log=x.log||{}; const t=today(); x.log[t]?delete x.log[t]:x.log[t]=true; }
     else if(m.type==="schedule"){ x.done=!x.done; }
+    touchRecord(x);
     persist(); });
   $("#screen").querySelectorAll("[data-edit]").forEach(el=>el.onclick=()=>openEditor(key,(data[key]).find(i=>i.id==el.dataset.edit)));
   $("#screen").querySelectorAll(".js-del").forEach(el=>el.onclick=e=>{ e.stopPropagation(); confirmDelete(key, el.dataset.id); });
   // 移出今日计划：只取消安排（sched=false），不删除任务、不动完成状态
   $("#screen").querySelectorAll(".js-unsched").forEach(el=>el.onclick=e=>{ e.stopPropagation();
     const x=(data[key]).find(i=>i.id==el.dataset.id); if(!x) return;
-    x.sched=false; persist(); toast("已移出今日计划（任务保留在目标树）"); });
+    x.sched=false; touchRecord(x); persist(); toast("已移出今日计划（任务保留在目标树）"); });
   $("#screen").querySelectorAll(".js-pin").forEach(el=>el.onclick=e=>{ e.stopPropagation(); const x=(data[key]).find(i=>i.id==el.dataset.id); x.pinned=!x.pinned; persist(); });
   // 长期计划：+1 / -1
   $("#screen").querySelectorAll(".js-inc").forEach(el=>el.onclick=e=>{ e.stopPropagation();
@@ -3169,7 +3217,7 @@ function openEditor(key,item,opts){
   if(editing) overlay.querySelector("#m-del").onclick=()=>{ close();
     // 关联目标的任务从今日计划侧打开时，只移出不删除；真删除走目标树编辑器（gsrc 标记）
     if(m.type==="todo"&&d.goalId&&!(opts&&opts.gsrc)){
-      d.sched=false; persist(); toast("已移出今日计划（任务保留在目标树）");
+      d.sched=false; touchRecord(d); persist(); toast("已移出今日计划（任务保留在目标树）");
       if(opts&&opts.dpop) openDayPopover(opts.dpop); return; }
     confirmDelete(key,d.id, (opts&&opts.dpop)?()=>openDayPopover(opts.dpop):null); };
   overlay.querySelector("#m-save").onclick=()=>{
@@ -3212,6 +3260,7 @@ function openEditor(key,item,opts){
     });
     // save image（排期没有这个字段，不能清掉旧值）
     if(m.type!=="schedule") d.image=(val("#f-image")||"").trim();
+    touchRecord(d);   // 编辑保存即视为有新改动，供另一端按 updatedAt 采纳
     // 新增任务关联到目标时，记录上级进度：若分母变化导致比例下降，保存后说明原因
     let pctWatch=null;
     if(!editing && m.type==="todo" && d.goalId && !isRepeat(d)){
@@ -3226,7 +3275,9 @@ function openEditor(key,item,opts){
   };
 }
 
-function newItem(m){ const base={id:Date.now()}; let item;
+function newItem(m){ const created=Date.now(), iso=new Date(created).toISOString();
+  const base={id:uniqueRecordId(created),space:spaceOf(m),createdAt:iso,updatedAt:iso,version:1,deletedAt:null,
+    origin:{deviceId:syncDeviceId(),createdAt:created}}; let item;
   if(m.type==="todo") item={...base,title:"",priority:(m.priorities&&m.priorities[1]?m.priorities[1].key:"P1"),done:false,note:""};
   else if(m.type==="checkin") item={...base,title:"",log:{}};
   else if(m.type==="progress") item={...base,title:"",current:0,target:(m.unit==="页"?100:20),unit:m.unit||"",note:""};
@@ -3249,7 +3300,10 @@ function confirmDelete(key,id,after){ const item=(data[key]||[]).find(i=>i.id==i
   const close=()=>overlay.remove();
   overlay.onclick=e=>{ if(e.target===overlay) close(); };
   overlay.querySelector("#c-cancel").onclick=close;
-  overlay.querySelector("#c-ok").onclick=()=>{ data[key]=data[key].filter(i=>i.id!=id); persist(); close(); if(after) after(); };
+  overlay.querySelector("#c-ok").onclick=()=>{ const gone=(data[key]||[]).find(i=>i.id==id);
+    data[key]=data[key].filter(i=>i.id!=id);
+    if(gone&&["todo","schedule","review","idea"].includes(key)) addTombstone(key,gone.id);
+    persist(); close(); if(after) after(); };
 }
 
 /* ---------- 轻提示 / 通用确认 ---------- */
@@ -3431,7 +3485,505 @@ function importData(){
   };
   inp.click();
 }
-function openSync(){ toast("多端同步还没配置 · 数据现在只在这台设备的这个浏览器里，可以先导出文件再在另一台导入"); }
+/* ============================================================
+   WebDAV 同步（与手机版共用 qingxu/qingxu-sync.json）
+   - 快照只含 5 个业务模块 + 顶层 __tombstones + __goalOrderAt
+   - 密码由 Rust 命令写入 Windows 凭据存储，前端只保存地址/账号
+   - 合并规则与手机版 merge.dart 一致，另加「同级顺序」规则（见下方注释）
+   ============================================================ */
+const SYNC_CFG_KEY = "qx-sync-config-v1";
+const SYNC_DEFAULT_URL = "https://dav.jianguoyun.com/dav/";
+const SYNC_MODULES = ["todo","schedule","goal","review","idea"];
+const SYNC_META = new Set(["updatedAt","version","origin","deletedAt"]);
+
+function syncCfg(){
+  let o={}; try{ o=JSON.parse(localStorage.getItem(SYNC_CFG_KEY)||"{}")||{}; }catch(e){}
+  return (o&&typeof o==="object")?o:{};
+}
+function syncCfgSave(o){ try{ localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(o)); }catch(e){} }
+/* 设备 ID 只在本地生成并保存，不参与同步 */
+function syncDeviceId(){
+  const c=syncCfg();
+  if(typeof c.deviceId==="string"&&c.deviceId) return c.deviceId;
+  const id=Date.now()+"-"+Math.random().toString(16).slice(2,10);
+  c.deviceId=id; syncCfgSave(c); return id;
+}
+function syncBase(){ return String(syncCfg().url||"").trim().replace(/\/+$/,""); }
+function syncFolderUrl(){ return syncBase()+"/qingxu/"; }
+function syncFileUrl(){ return syncFolderUrl()+"qingxu-sync.json"; }
+const tauriCore = () => window.__TAURI__ && window.__TAURI__.core;
+async function tauriInvoke(cmd,args){
+  const core=tauriCore();
+  if(!core||typeof core.invoke!=="function") throw new Error("多端同步只在桌面版可用");
+  return core.invoke(cmd,args);
+}
+
+/* ---------- 记录元数据 ---------- */
+/* 时间戳：数字毫秒或 ISO 字符串都能比较；缺失按最旧（与手机版一致） */
+function syncMs(v){
+  if(typeof v==="number"&&isFinite(v)) return v;
+  if(typeof v==="string"){ const t=Date.parse(v); return isNaN(t)?null:t; }
+  return null;
+}
+function cmpUpdatedAt(a,b){
+  const x=syncMs(a&&a.updatedAt), y=syncMs(b&&b.updatedAt);
+  if(x==null&&y==null) return 0;
+  if(x==null) return -1;
+  if(y==null) return 1;
+  return x===y?0:(x<y?-1:1);
+}
+function deepEqual(a,b){
+  if(a===b) return true;
+  if(Array.isArray(a)||Array.isArray(b)){
+    if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length) return false;
+    for(let i=0;i<a.length;i++) if(!deepEqual(a[i],b[i])) return false;
+    return true;
+  }
+  if(a&&b&&typeof a==="object"&&typeof b==="object"){
+    const ka=Object.keys(a), kb=Object.keys(b);
+    if(ka.length!==kb.length) return false;
+    for(const k of ka){ if(!Object.prototype.hasOwnProperty.call(b,k)||!deepEqual(a[k],b[k])) return false; }
+    return true;
+  }
+  return false;
+}
+function contentEquals(a,b,ignore){
+  const strip=o=>{ const out={}; Object.keys(o||{}).forEach(k=>{ if(SYNC_META.has(k)||(ignore&&ignore.has(k))) return; out[k]=o[k]; }); return out; };
+  return deepEqual(strip(a),strip(b));
+}
+/* 身份：只读解析，不写回。origin → 旧 ID 反推（仅 todo/schedule/review/idea）→ 未知 */
+const SYNC_ID_RULES = new Set(["todo","schedule","review","idea"]);
+function identityOf(module, rec){
+  const o=rec&&rec.origin;
+  if(o&&typeof o==="object"&&typeof o.deviceId==="string"&&o.deviceId&&typeof o.createdAt==="number")
+    return { key:`origin:${o.deviceId}:${Math.trunc(o.createdAt)}`, source:"origin" };
+  if(SYNC_ID_RULES.has(module)){
+    const raw=String(rec&&rec.id), n=/^\d+$/.test(raw)?Number(raw):NaN;
+    if(Number.isFinite(n)&&n>=946684800000&&n<=Date.now()+86400000)
+      return { key:`origin:legacy:${n}`, source:"legacy" };
+  }
+  return { key:`unknown:${String(rec&&rec.id)}`, source:"unknown" };
+}
+function touchRecord(rec){
+  if(!rec||typeof rec!=="object") return rec;
+  rec.updatedAt=new Date().toISOString();
+  rec.version=(+rec.version||1)+1;
+  return rec;
+}
+/* 新记录 ID 查重：本机所有模块 + 目标子树内已占用的 id 全部避开 */
+function allKnownIds(){
+  const ids=new Set();
+  CONFIG.modules.forEach(m=>(data[m.key]||[]).forEach(r=>ids.add(String(r&&r.id))));
+  const walk=ns=>(ns||[]).forEach(n=>{ ids.add(String(n.id)); walk(n.children); });
+  walk(data.goal||[]);
+  return ids;
+}
+function uniqueRecordId(base){
+  const taken=allKnownIds();
+  let n=(typeof base==="number"&&isFinite(base))?Math.trunc(base):Date.now();
+  while(taken.has(String(n))) n++;
+  return n;
+}
+/* 删除清单：同 (type,id) 去重，保留较早的 deletedAt */
+function tombKeyOf(t){ return String(t&&t.type)+"::"+String(t&&t.id); }
+function addTombstone(type,id){
+  if(id==null||id==="") return;
+  const list=Array.isArray(data.__tombstones)?data.__tombstones:(data.__tombstones=[]);
+  const k=type+"::"+String(id), now=Date.now();
+  const cur=list.find(x=>tombKeyOf(x)===k);
+  if(cur){ cur.deletedAt=Math.min(+cur.deletedAt||now,now); return; }
+  list.push({ id:String(id), type:String(type), deletedAt:now, src:syncDeviceId() });
+}
+function dropTombstone(type,id){
+  const k=type+"::"+String(id);
+  if(Array.isArray(data.__tombstones)) data.__tombstones=data.__tombstones.filter(x=>tombKeyOf(x)!==k);
+}
+
+/* ---------- 合并（移植手机版 merge.dart + 顺序规则） ---------- */
+function mergeTombstones(local,remote){
+  const map=new Map(), order=[];
+  const add=t=>{
+    if(!t||typeof t!=="object") return;
+    const k=tombKeyOf(t), cur=map.get(k);
+    if(!cur){ map.set(k,t); order.push(k); return; }
+    if((+t.deletedAt||0)<(+cur.deletedAt||0)) map.set(k,t);
+  };
+  (local||[]).forEach(add); (remote||[]).forEach(add);
+  return order.map(k=>map.get(k));
+}
+function mergeRecords(module,local,remote,dead,stats,conflicts){
+  const remoteById=new Map((remote||[]).map(r=>[String(r&&r.id),r]));
+  const handled=new Set(), out=[];
+  (local||[]).forEach(l=>{
+    const id=String(l&&l.id); handled.add(id);
+    if(dead.has(module+"::"+id)){ stats.tombstoned++; return; }
+    const r=remoteById.get(id);
+    if(!r){ out.push(l); stats.localOnly++; return; }
+    out.push(resolveRecord(module,l,r,stats,conflicts));
+  });
+  (remote||[]).forEach(r=>{
+    const id=String(r&&r.id);
+    if(handled.has(id)) return;
+    if(dead.has(module+"::"+id)){ stats.tombstoned++; return; }
+    out.push(r); stats.remoteOnly++;
+  });
+  return out;
+}
+function resolveRecord(module,local,remote,stats,conflicts){
+  if(contentEquals(local,remote)){ stats.identical++; return local; }
+  const id=String(local&&local.id);
+  const li=identityOf(module,local), ri=identityOf(module,remote);
+  if(li.source!=="unknown"&&ri.source!=="unknown"&&li.key!==ri.key){
+    stats.conflicts++;
+    conflicts.push({ module, id, reason:"identity-mismatch", local, remote });
+    return local;
+  }
+  const cmp=cmpUpdatedAt(local,remote);
+  if(cmp<0){ stats.adoptedRemote++; return remote; }
+  if(cmp>0){ stats.keptLocal++; return local; }
+  stats.conflicts++;
+  conflicts.push({ module, id, reason:"same-updatedAt", local, remote });
+  return local;
+}
+function childList(node){ return Array.isArray(node&&node.children)?node.children.filter(c=>c&&typeof c==="object"):[]; }
+function idSeq(list){ return (list||[]).map(c=>String(c&&c.id)); }
+function sameSeq(a,b){ return a.length===b.length&&a.every((x,i)=>x===b[i]); }
+/* 目标节点合并：children 顺序算父节点内容的一部分
+   1) 内容（忽略 children）和顺序都相同 → 未变
+   2) 只有顺序不同 → 按父节点 updatedAt 裁决；相同则 same-updatedAt 冲突保留本机
+   3) 内容不同 → 身份不同判撞号；否则按 updatedAt 取新的一侧
+   胜出侧的子顺序优先，另一侧独有的子节点追加到尾部（递归同一规则） */
+function resolveGoalNode(local,remote,dead,stats,conflicts){
+  const lc=childList(local), rc=childList(remote);
+  const sameContent=contentEquals(local,remote,new Set(["children"]));
+  const sameOrder=sameSeq(idSeq(lc),idSeq(rc));
+  let base=local, winner=lc, loser=rc;
+  if(sameContent&&sameOrder){
+    stats.identical++;
+  } else if(sameContent&&!sameOrder){
+    const cmp=cmpUpdatedAt(local,remote);
+    if(cmp<0){ stats.adoptedRemote++; base=remote; winner=rc; loser=lc; }
+    else if(cmp>0){ stats.keptLocal++; }
+    else {
+      stats.conflicts++;
+      conflicts.push({ module:"goal", id:String(local&&local.id), reason:"same-updatedAt", local, remote });
+    }
+  } else {
+    const li=identityOf("goal",local), ri=identityOf("goal",remote);
+    if(li.source!=="unknown"&&ri.source!=="unknown"&&li.key!==ri.key){
+      stats.conflicts++;
+      conflicts.push({ module:"goal", id:String(local&&local.id), reason:"identity-mismatch", local, remote });
+    } else {
+      const cmp=cmpUpdatedAt(local,remote);
+      if(cmp<0){ stats.adoptedRemote++; base=remote; winner=rc; loser=lc; }
+      else if(cmp>0){ stats.keptLocal++; }
+      else {
+        stats.conflicts++;
+        conflicts.push({ module:"goal", id:String(local&&local.id), reason:"same-updatedAt", local, remote });
+      }
+    }
+  }
+  const out=Object.assign({},base);
+  if(winner.length||loser.length) out.children=mergeGoalNodes(winner,loser,dead,stats,conflicts);
+  return out;
+}
+function mergeGoalNodes(local,remote,dead,stats,conflicts){
+  const remoteById=new Map((remote||[]).map(r=>[String(r&&r.id),r]));
+  const handled=new Set(), out=[];
+  (local||[]).forEach(l=>{
+    const id=String(l&&l.id); handled.add(id);
+    if(dead.has("goal::"+id)){ stats.tombstoned++; return; }
+    const r=remoteById.get(id);
+    if(!r){ out.push(pruneDead(l,dead,stats)); stats.localOnly++; return; }
+    out.push(resolveGoalNode(l,r,dead,stats,conflicts));
+  });
+  (remote||[]).forEach(r=>{
+    const id=String(r&&r.id);
+    if(handled.has(id)) return;
+    if(dead.has("goal::"+id)){ stats.tombstoned++; return; }
+    out.push(pruneDead(r,dead,stats)); stats.remoteOnly++;
+  });
+  return out;
+}
+function pruneDead(node,dead,stats){
+  const kids=childList(node), kept=[];
+  kids.forEach(c=>{
+    if(dead.has("goal::"+String(c&&c.id))){ stats.tombstoned++; return; }
+    kept.push(pruneDead(c,dead,stats));
+  });
+  if(!kids.length&&!Array.isArray(node.children)) return node;
+  return Object.assign({},node,{children:kept});
+}
+/* 顶层方向顺序没有父节点：用快照顶层 __goalOrderAt 记录时间，规则同父节点 */
+function mergeGoalRoot(local,remote,dead,stats,conflicts,localAt,remoteAt){
+  let A=local, B=remote;
+  if(!sameSeq(idSeq(local),idSeq(remote))){
+    const a=+localAt||0, b=+remoteAt||0;
+    if(b>a){ A=remote; B=local; }
+    else if(b===a&&a>0){
+      stats.conflicts++;
+      conflicts.push({ module:"goal", id:"__root__", reason:"same-updatedAt", local, remote });
+    }
+  }
+  return mergeGoalNodes(A,B,dead,stats,conflicts);
+}
+function mergeSnapshots(local,remote){
+  const stats={identical:0,adoptedRemote:0,keptLocal:0,remoteOnly:0,localOnly:0,conflicts:0,tombstoned:0};
+  const conflicts=[];
+  const tombstones=mergeTombstones(local.__tombstones||[],remote.__tombstones||[]);
+  const dead=new Set(tombstones.map(t=>tombKeyOf(t)));
+  const outData={};
+  SYNC_MODULES.forEach(m=>{
+    const L=(local.data&&local.data[m])||[], R=(remote.data&&remote.data[m])||[];
+    outData[m]=(m==="goal")
+      ? mergeGoalRoot(L,R,dead,stats,conflicts,+local.__goalOrderAt||0,+remote.__goalOrderAt||0)
+      : mergeRecords(m,L,R,dead,stats,conflicts);
+  });
+  return {
+    stats, conflicts,
+    snapshot:{
+      app:"personal-workbench", version:BACKUP_VERSION,
+      __tombstones:tombstones,
+      __goalOrderAt:Math.max(+local.__goalOrderAt||0,+remote.__goalOrderAt||0),
+      data:outData
+    }
+  };
+}
+
+/* ---------- 快照读写 ---------- */
+function syncSnapshot(){
+  const out={
+    app:"personal-workbench", version:BACKUP_VERSION, exportedAt:new Date().toISOString(),
+    __tombstones:Array.isArray(data.__tombstones)?JSON.parse(JSON.stringify(data.__tombstones)):[],
+    __goalOrderAt:+data.__goalOrderAt||0, data:{}
+  };
+  SYNC_MODULES.forEach(k=>{ out.data[k]=JSON.parse(JSON.stringify(Array.isArray(data[k])?data[k]:[])); });
+  return out;
+}
+function syncSnapshotEmpty(snap){
+  return !(snap.__tombstones&&snap.__tombstones.length) &&
+    SYNC_MODULES.every(k=>!((snap.data&&snap.data[k])||[]).length);
+}
+
+/* ---------- 网络小工具 ---------- */
+function syncFail(kind,message,status){ const e=new Error(message); e.syncKind=kind; e.status=status||0; return e; }
+function syncFailFromStatus(s){
+  if(s===401||s===403) return syncFail("unauthorized","认证失败，请检查账号与应用密码",s);
+  if(s===404) return syncFail("notFound","远端路径不存在，请检查服务器地址与路径",s);
+  if(s===409||s===423) return syncFail("conflict","远端目录不可写，请检查路径权限",s);
+  if(s>=500) return syncFail("server","远端服务异常，请稍后再试",s);
+  return syncFail("protocol","同步失败：HTTP "+s,s);
+}
+async function davCall(method,url,body){
+  try{
+    const r=await tauriInvoke("webdav_call",{ method, url, account:(syncCfg().account||""), body:(body==null?null:body) });
+    return r||{ status:0, body:"" };
+  }catch(e){
+    const msg=String((e&&e.message)||e||"");
+    if(msg.indexOf("offline:")===0) throw syncFail("offline","离线或网络不可用，已保留本地数据");
+    throw syncFail("protocol",msg||"请求失败");
+  }
+}
+
+/* ---------- 单流程同步 ---------- */
+const qxSync = {
+  _running:null, _queued:false, _applying:false, _timer:0, _last:null,
+  configured(){ const c=syncCfg(); return !!(String(c.url||"").trim()&&String(c.account||"").trim()); },
+  /* 编辑保存后防抖 8 秒触发一次；合并写回本地时不触发，避免自激 */
+  noteEdit(){
+    if(this._applying||!this.configured()) return;
+    clearTimeout(this._timer);
+    this._timer=setTimeout(()=>{ this._timer=0; this.run("edit"); },8000);
+  },
+  run(reason){
+    if(this._running){ this._queued=true; return this._running; }
+    const p=this._drive(reason);
+    this._running=p;
+    return p;
+  },
+  async _drive(reason){
+    try{
+      let r=await this._once();
+      while(this._queued){ this._queued=false; r=await this._once(); }
+      this._last=r; this._record(r); this._paint(r,reason);
+      return r;
+    } finally { this._running=null; }
+  },
+  async _once(){
+    let r=await this._attempt();
+    if(r.status==="offline"){ await new Promise(res=>setTimeout(res,700)); r=await this._attempt(); }
+    return r;
+  },
+  async _attempt(){
+    const cfg=syncCfg();
+    if(!String(cfg.url||"").trim()||!String(cfg.account||"").trim())
+      return { status:"notConfigured", message:"未配置服务器地址或账号" };
+    let has=false;
+    try{ has=await tauriInvoke("sync_cred_has",{ account:cfg.account }); }
+    catch(e){ return { status:"failed", message:"读取密码失败："+((e&&e.message)||e) }; }
+    if(!has) return { status:"notConfigured", message:"缺少应用密码，请重新填写" };
+
+    let remoteText;
+    try{ remoteText=await this._fetch(); }
+    catch(e){ return this._fromError(e); }
+
+    const local=syncSnapshot();
+    if(remoteText==null){
+      if(syncSnapshotEmpty(local)) return { status:"ok", message:"远端还没有数据，本地也尚未记录" };
+      try{ await tauriInvoke("sync_backup_save",{ content:JSON.stringify(local,null,2) }); }
+      catch(e){ return { status:"backupFailed", message:"上传前快照失败，已取消本次同步" }; }
+      try{ await this._upload(local); }
+      catch(e){ const r=this._fromError(e); r.message="首次上传失败："+r.message; return r; }
+      return { status:"ok", message:"已把本地数据上传到远端", added:SYNC_MODULES.reduce((s,k)=>s+local.data[k].length,0) };
+    }
+    if(!String(remoteText).trim()) return { status:"remoteInvalid", message:"远端文件为空，已保留本地数据" };
+
+    let remote;
+    try{
+      const j=JSON.parse(remoteText);
+      if(!j||typeof j!=="object"||Array.isArray(j)) throw new Error("不是 JSON 对象");
+      if(typeof j.version==="number"&&j.version>BACKUP_VERSION) throw new Error("快照版本高于本端支持值");
+      remote=j;
+    }catch(e){ return { status:"remoteInvalid", message:"远端文件无法识别，已保留本地数据" }; }
+
+    const outcome=mergeSnapshots(local,remote);
+    const st=outcome.stats;
+    const needs=st.localOnly>0||st.adoptedRemote>0||st.remoteOnly>0||st.tombstoned>0||outcome.conflicts.length>0;
+    if(!needs) return { status:"ok", message:"已是最新", at:Date.now() };
+
+    if(outcome.conflicts.length){
+      try{ await tauriInvoke("sync_conflict_save",{ deviceId:syncDeviceId(),
+        content:JSON.stringify({ at:new Date().toISOString(), deviceId:syncDeviceId(), conflicts:outcome.conflicts },null,2) }); }
+      catch(e){}
+    }
+    try{ await tauriInvoke("sync_backup_save",{ content:JSON.stringify(local,null,2) }); }
+    catch(e){ return { status:"backupFailed", message:"上传前快照失败，已取消本次同步" }; }
+    if(!this._writeLocal(outcome)) return { status:"failed", message:"本地保存失败，已保留原数据" };
+
+    try{ await this._upload(outcome.snapshot); }
+    catch(e){ const r=this._fromError(e); r.message="已合并到本地，但上传失败："+r.message; return r; }
+
+    return { status:"ok", message:`已同步 · 新增 ${st.remoteOnly} · 更新 ${st.adoptedRemote} · 删除 ${st.tombstoned} · 冲突 ${outcome.conflicts.length}`,
+      added:st.remoteOnly, modified:st.adoptedRemote, deletions:st.tombstoned, conflicts:outcome.conflicts.length, at:Date.now() };
+  },
+  async _fetch(){
+    const r=await davCall("GET",syncFileUrl(),null);
+    if(r.status===404||r.status===409) return null;
+    if(r.status>=200&&r.status<300) return r.body||"";
+    throw syncFailFromStatus(r.status);
+  },
+  async _upload(snap){
+    const body=JSON.stringify(Object.assign({},snap,{ exportedAt:new Date().toISOString() }));
+    let r=await davCall("PUT",syncFileUrl(),body);
+    if(r.status===404||r.status===409){
+      const mk=await davCall("MKCOL",syncFolderUrl(),null);
+      if(!(mk.status>=200&&mk.status<300)&&mk.status!==405&&mk.status!==301) throw syncFailFromStatus(mk.status);
+      r=await davCall("PUT",syncFileUrl(),body);
+    }
+    if(r.status>=200&&r.status<300) return true;
+    throw syncFailFromStatus(r.status);
+  },
+  _writeLocal(outcome){
+    const snap=outcome.snapshot;
+    this._applying=true;
+    try{
+      SYNC_MODULES.forEach(k=>{ data[k]=(snap.data&&snap.data[k])||[]; });
+      data.__tombstones=snap.__tombstones||[];
+      data.__goalOrderAt=Math.max(+data.__goalOrderAt||0,+snap.__goalOrderAt||0);
+      const ok=store.save();
+      render();
+      return ok;
+    } finally {
+      this._applying=false;
+      clearTimeout(this._timer); this._timer=0;
+    }
+  },
+  _record(r){
+    const cfg=syncCfg();
+    cfg.lastSyncAt=Date.now();
+    cfg.lastResult=r.message;
+    cfg.lastStatus=r.status;
+    syncCfgSave(cfg);
+  },
+  _fromError(e){
+    const kind=(e&&e.syncKind)||"protocol";
+    const map={ offline:"offline", unauthorized:"unauthorized", notFound:"failed",
+      conflict:"failed", server:"failed", protocol:"failed" };
+    return { status:map[kind]||"failed", message:(e&&e.message)||"同步失败" };
+  },
+  _paint(r,reason){
+    const el=document.getElementById("sync-state");
+    if(el) el.textContent=syncStateText();
+    if(reason==="manual"&&r&&r.message) toast(r.message);
+  }
+};
+/* 1 分钟轮询：配置保存后立即开始，已开始则不重复 */
+let syncPollTimer=0;
+function syncStartPoll(){
+  if(syncPollTimer||!qxSync.configured()) return;
+  syncPollTimer=setInterval(()=>{ qxSync.run("poll"); }, 60*1000);
+}
+function syncStateText(){
+  const c=syncCfg();
+  if(!c.lastSyncAt) return "尚未同步";
+  let when=""; try{ when=new Date(c.lastSyncAt).toLocaleString(); }catch(e){}
+  return `上次同步：${when}${c.lastResult?" · "+c.lastResult:""}`;
+}
+
+/* 手动同步：先确认配置与密码已保存 */
+async function syncNow(){
+  if(!qxSync.configured()){ toast("先填服务器地址和账号再同步"); return; }
+  await qxSync.run("manual");
+}
+
+function openSync(){
+  if(!tauriCore()){ toast("多端同步只在桌面版可用"); return; }
+  const c=syncCfg();
+  const overlay=document.createElement("div"); overlay.className="overlay";
+  overlay.innerHTML=`<div class="modal" style="width:480px"><h3>多端同步 · 坚果云</h3>
+    <div class="sub">与手机版共用远端的 qingxu/qingxu-sync.json。密码只存 Windows 凭据，不写进配置文件、备份或日志。</div>
+    <div class="field"><label>服务器地址</label><input id="sy-url" placeholder="${attr(SYNC_DEFAULT_URL)}" value="${attr(c.url||"")}"/></div>
+    <div class="field"><label>账号</label><input id="sy-account" placeholder="坚果云登录邮箱" value="${attr(c.account||"")}"/></div>
+    <div class="field"><label>应用密码</label><input id="sy-pass" type="password" placeholder="留空 = 沿用已保存的密码"/></div>
+    <div class="gmhint" id="sync-state">${esc(syncStateText())}</div>
+    <div class="modal-actions"><button class="link-quiet" id="sy-forget">清除密码</button><div class="spacer"></div>
+      <button class="btn ghost" id="sy-cancel">关闭</button>
+      <button class="btn ghost" id="sy-now">立即同步</button>
+      <button class="btn" id="sy-save">保存并同步</button></div></div>`;
+  document.body.appendChild(overlay);
+  const close=()=>overlay.remove();
+  const readForm=()=>{
+    const url=(overlay.querySelector("#sy-url").value||"").trim()||SYNC_DEFAULT_URL;
+    const account=(overlay.querySelector("#sy-account").value||"").trim();
+    return { url, account, pass:(overlay.querySelector("#sy-pass").value||"") };
+  };
+  const persistCfg=()=>{
+    const f=readForm(); if(!f.account){ toast("先填账号"); return null; }
+    const cfg=syncCfg();
+    cfg.url=f.url; cfg.account=f.account; syncDeviceId(); syncCfgSave(cfg);
+    overlay.querySelector("#sy-url").value=f.url;
+    syncStartPoll();
+    return f;
+  };
+  overlay.onclick=e=>{ if(e.target===overlay) close(); };
+  overlay.querySelector("#sy-cancel").onclick=close;
+  overlay.querySelector("#sy-save").onclick=async()=>{
+    const f=persistCfg(); if(!f) return;
+    if(f.pass){
+      try{ await tauriInvoke("sync_cred_save",{ account:f.account, password:f.pass }); toast("密码已保存到系统凭据"); }
+      catch(e){ toast("保存密码失败："+((e&&e.message)||e)); return; }
+      overlay.querySelector("#sy-pass").value="";
+    }
+    qxSync.run("manual");
+  };
+  overlay.querySelector("#sy-now").onclick=()=>{ if(persistCfg()) qxSync.run("manual"); };
+  overlay.querySelector("#sy-forget").onclick=async()=>{
+    const account=readForm().account||syncCfg().account||"";
+    if(!account){ toast("先填账号"); return; }
+    try{ await tauriInvoke("sync_cred_clear",{ account }); toast("已清除系统凭据里的同步密码"); }
+    catch(e){ toast("清除密码失败："+((e&&e.message)||e)); }
+  };
+}
 
 /* ---------- 老板键（Alt+Q）：一键换成一页假的数据报表 ---------- */
 function toggleBoss(){
@@ -3531,7 +4083,7 @@ function tasksBlockHTML(node, indent){
   const doneN=ts.filter(todoDone).length;
   const sum=`<button class="gtasks-sum" data-gtasks="${node.id}">${open?'收起任务':`${ts.length} 项任务 · 已完成 ${doneN}`}</button>`;
   if(!open) return `<div class="gtasks" style="margin-left:${indent}px">${sum}</div>`;
-  const rows=ts.map(t=>`<div class="gtask">
+  const rows=ts.map(t=>`<div class="gtask" draggable="true" data-gtask="${t.id}">
       <div class="chk ${todoDone(t)?'on':''}" data-gtaskchk="${t.id}">${icon("check",12,2.6)}</div>
       <span class="gt-name ${todoDone(t)?'done':''}" data-gtaskopen="${t.id}">${esc(t.title||"未命名")}</span>
       ${isRepeat(t)?`<span class="gt-date">循环</span>`:(t.date?`<span class="gt-date">${esc(t.date)}</span>`:'')}
@@ -3655,6 +4207,7 @@ function wireGoal(){
     const t=(data.todo||[]).find(x=>x.id==el.dataset.gtasksched); if(!t) return;
     if(inPlan(t)){ t.sched=false; toast("已移出今日计划"); }
     else { t.sched=true; toast("已安排到今日计划"); }
+    touchRecord(t);
     persist(); });
   sc.querySelectorAll("[data-gtaskadd]").forEach(el=>el.onclick=()=>{ const node=find(el.dataset.gtaskadd); if(node) addTask(node); });
   const nd=$("#g-new-dir"); if(nd) nd.onclick=()=>openGoalEditor(null,null);
@@ -3667,29 +4220,42 @@ function wireGoal(){
     data.__goalOpen=o; persist();
   };
 
-  // 拖拽：标题行(.grow)拖到另一节点上=成为其最后一个子节点；方向卡片(.gdir)空白处拖拽=排序
-  let dragDirId=null, dragNodeId=null;
-  const clearDragOver=()=>sc.querySelectorAll(".gdir.drag-over,.grow.drag-over").forEach(g=>g.classList.remove("drag-over"));
-  const nestInto=(srcId,dstId)=>{
-    const src=find(srcId), dst=find(dstId);
-    if(!src||!dst||src===dst) return;
-    if(goalSubtreeIds(src).includes(String(dst.id))) return;    // 防环：不能拖进自己或自己的子孙
-    // 全局摘出：遍历整棵树从所有 children 中移除 src，避免原父级引用不一致导致残留/重复
-    let removed=false;
-    const rip=ns=>(ns||[]).forEach((n,idx,a)=>{ if(n===src){ a.splice(idx,1); removed=true; } else rip(n.children); });
-    rip(data.goal);
-    if(!removed){ console.warn("nestInto: 拖拽节点未在树中找到，仍尝试挂载", src.title); }
-    dst.children=dst.children||[]; dst.children.push(src);      // 挂到目标末尾
-    // 按新深度修正层级标签（方向/总目标/阶段/子目标），进度在 render 时自下而上自动重算
-    const relv=(n,d)=>{ n.lv=GOAL_LEVELS[Math.min(d,3)].key; (n.children||[]).forEach(k=>relv(k,d+1)); };
-    const dstDepth=goalChainOf(dst.id).length-1;                // dst 自身深度（方向=0）
-    relv(src, dstDepth+1);
-    // 展开目标及其所有祖先 + 被拖节点本身，确保移动后立即可见（之前只展开 dst，若 dst 藏在折叠父级下会"消失"）
-    data.__goalOpen=data.__goalOpen||{};
-    goalChainOf(dst.id).forEach(n=>{ data.__goalOpen[n.id]=true; });
-    data.__goalOpen[src.id]=true;
-    persist();
-    toast(`已将「${src.title}」移到「${dst.title}」下`);
+  // 拖拽只做「同级排序」：拖动时给上/下插入线，松手只调整兄弟顺序并保存；
+  // 拖到非同层位置不生效（跨层级移动仍走「调整层级」弹窗）。
+  let dragDirId=null, dragNodeId=null, dragTaskId=null;
+  const S=String;
+  const clearDragOver=()=>sc.querySelectorAll(".drop-before,.drop-after,.drop-forbid")
+    .forEach(g=>g.classList.remove("drop-before","drop-after","drop-forbid"));
+  // 节点所在的那一层数组：方向走 data.goal，其余走父节点 children
+  const siblingsOf=id=>{ const e=ix[id]; return e&&e.parentNode?(e.parentNode.children||[]):(data.goal||[]); };
+  // 同一层内的重排：只挪数组位置，不动 parent / lv / 任何层级关系
+  const moveSibling=(srcId,dstId,after)=>{
+    const arr=siblingsOf(srcId);
+    if(arr!==siblingsOf(dstId)) return false;
+    const fi=arr.findIndex(n=>S(n.id)===S(srcId)), di=arr.findIndex(n=>S(n.id)===S(dstId));
+    if(fi<0||di<0||fi===di) return false;
+    const [moved]=arr.splice(fi,1);
+    const ti=arr.findIndex(n=>S(n.id)===S(dstId));
+    arr.splice(after?ti+1:ti,0,moved);
+    // 顺序算父节点内容的一部分：同级排序后更新父节点，另一端据此采纳新顺序；
+    // 顶层方向没有父节点，用 __goalOrderAt 记录这次顺序调整的时间
+    const owner=ix[srcId]&&ix[srcId].parentNode;
+    if(owner) touchRecord(owner); else data.__goalOrderAt=Date.now();
+    persist(); return true;
+  };
+  const finishSibling=(id,dstId,after)=>{
+    if(!id||!dstId||S(id)===S(dstId)) return;
+    if(siblingsOf(id)!==siblingsOf(dstId)){ toast("只能在同一层级内调整顺序；跨层级请用「调整层级」"); return; }
+    const src=find(id);
+    if(moveSibling(id,dstId,after)) toast(`已调整「${src?src.title:""}」的顺序`);
+  };
+  // 插入位置提示：按指针在目标行的上半/下半决定上插还是下插
+  const hintOn=(el,e,allowed)=>{
+    clearDragOver();
+    if(!allowed){ el.classList.add("drop-forbid"); e.dataTransfer.dropEffect="none"; return; }
+    const r=el.getBoundingClientRect();
+    el.classList.add(e.clientY<r.top+r.height/2?"drop-before":"drop-after");
+    e.dataTransfer.dropEffect="move";
   };
 
   sc.querySelectorAll(".grow[data-grow]").forEach(el=>{
@@ -3702,45 +4268,76 @@ function wireGoal(){
     });
     el.addEventListener("dragend",()=>{ el.classList.remove("dragging"); dragNodeId=null; clearDragOver(); });
     el.addEventListener("dragover",e=>{
-      if(!dragNodeId||el.dataset.grow===dragNodeId) return;     // 卡片排序拖拽放行给 .gdir 处理
-      const src=find(dragNodeId), dst=find(el.dataset.grow);
-      if(!src||!dst||goalSubtreeIds(src).includes(String(dst.id))) return;
-      e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect="move";
-      clearDragOver(); el.classList.add("drag-over");
+      if(!dragNodeId||S(el.dataset.grow)===S(dragNodeId)) return;   // 卡片排序拖拽放行给 .gdir 处理
+      e.preventDefault(); e.stopPropagation();
+      hintOn(el,e, siblingsOf(dragNodeId)===siblingsOf(el.dataset.grow));
     });
-    el.addEventListener("dragleave",()=>el.classList.remove("drag-over"));
+    el.addEventListener("dragleave",e=>{ if(!el.contains(e.relatedTarget)) el.classList.remove("drop-before","drop-after","drop-forbid"); });
     el.addEventListener("drop",e=>{
       if(!dragNodeId) return;                                   // 卡片排序拖拽，放行给 .gdir 处理
       e.preventDefault(); e.stopPropagation();
-      const id=dragNodeId; dragNodeId=null;
-      nestInto(id, el.dataset.grow); clearDragOver();
+      const id=dragNodeId, after=el.classList.contains("drop-after"); dragNodeId=null;
+      finishSibling(id, el.dataset.grow, after); clearDragOver();
     });
   });
 
-  // 方向卡片拖拽排序
+  // 执行任务行：只在同一条目标任务内排序（今日计划的数据顺序随之调整）
+  sc.querySelectorAll(".gtask[data-gtask]").forEach(el=>{
+    el.addEventListener("dragstart",e=>{
+      if(e.target.closest("button,input,a,textarea,select")){ e.preventDefault(); return; }
+      dragTaskId=el.dataset.gtask; el.classList.add("dragging");
+      e.stopPropagation();
+      e.dataTransfer.effectAllowed="move";
+      try{ e.dataTransfer.setData("text/plain", String(dragTaskId)); }catch(err){}
+    });
+    el.addEventListener("dragend",()=>{ el.classList.remove("dragging"); dragTaskId=null; clearDragOver(); });
+    el.addEventListener("dragover",e=>{
+      if(!dragTaskId||S(el.dataset.gtask)===S(dragTaskId)) return;
+      e.preventDefault(); e.stopPropagation();
+      const arr=data.todo||[];
+      const a=arr.find(t=>S(t.id)===S(dragTaskId)), b=arr.find(t=>S(t.id)===S(el.dataset.gtask));
+      hintOn(el,e, !!a&&!!b&&S(a.goalId)===S(b.goalId));
+    });
+    el.addEventListener("dragleave",e=>{ if(!el.contains(e.relatedTarget)) el.classList.remove("drop-before","drop-after","drop-forbid"); });
+    el.addEventListener("drop",e=>{
+      if(!dragTaskId) return;
+      e.preventDefault(); e.stopPropagation();
+      const id=dragTaskId, after=el.classList.contains("drop-after"); dragTaskId=null;
+      const dstId=el.dataset.gtask; clearDragOver();
+      if(S(id)===S(dstId)) return;
+      const arr=data.todo||[];
+      const a=arr.find(t=>S(t.id)===S(id)), b=arr.find(t=>S(t.id)===S(dstId));
+      if(!a||!b||S(a.goalId)!==S(b.goalId)){ toast("任务只能在同一目标下调整顺序"); return; }
+      arr.splice(arr.indexOf(a),1);
+      const ti=arr.indexOf(b); arr.splice(after?ti+1:ti,0,a);
+      persist(); toast(`已调整「${a.title||"任务"}」的顺序`);
+    });
+  });
+
+  // 方向卡片拖拽排序（同样只做同级：方向之间）
   sc.querySelectorAll(".gdir").forEach(el=>{
     el.addEventListener("dragstart",e=>{
-      if(dragNodeId){ e.preventDefault(); return; }
+      if(dragNodeId||dragTaskId){ e.preventDefault(); return; }
       if(e.target.closest("button,input,a,textarea,select")){ e.preventDefault(); return; }
       dragDirId=el.dataset.gdir; el.classList.add("dragging");
       e.dataTransfer.effectAllowed="move";
       try{ e.dataTransfer.setData("text/plain", String(el.dataset.gdir)); }catch(err){}
     });
     el.addEventListener("dragend",()=>{ el.classList.remove("dragging"); dragDirId=null; clearDragOver(); });
-    el.addEventListener("dragover",e=>{ e.preventDefault(); e.dataTransfer.dropEffect="move";
-      clearDragOver();
-      if(el.dataset.gdir!==dragDirId && el.dataset.gdir!==dragNodeId) el.classList.add("drag-over"); });
-    el.addEventListener("drop",e=>{ e.preventDefault(); e.stopPropagation();
-      if(dragNodeId){                                           // 嵌套拖拽落在卡片空白处 → 也挂到该方向末尾
-        const id=dragNodeId; dragNodeId=null;
-        nestInto(id, el.dataset.gdir); clearDragOver(); return; }
-      const fromId=+dragDirId, toId=+el.dataset.gdir;
-      if(fromId===toId) return;
-      const arr=data.goal||[];
-      const fi=arr.findIndex(n=>n.id===fromId), ti=arr.findIndex(n=>n.id===toId);
-      if(fi<0||ti<0) return;
-      const [moved]=arr.splice(fi,1); arr.splice(ti,0,moved);
-      persist(); });
+    el.addEventListener("dragover",e=>{
+      if(dragTaskId) return;                                     // 任务不参与方向排序
+      const id=dragDirId||dragNodeId; if(!id) return;
+      e.preventDefault(); e.stopPropagation();
+      hintOn(el,e, S(el.dataset.gdir)!==S(id) && siblingsOf(id)===siblingsOf(el.dataset.gdir));
+    });
+    el.addEventListener("dragleave",e=>{ if(!el.contains(e.relatedTarget)) el.classList.remove("drop-before","drop-after","drop-forbid"); });
+    el.addEventListener("drop",e=>{
+      const id=dragDirId||dragNodeId; if(!id) return;
+      e.preventDefault(); e.stopPropagation();
+      const after=el.classList.contains("drop-after");
+      dragDirId=null; dragNodeId=null;
+      finishSibling(id, el.dataset.gdir, after); clearDragOver();
+    });
   });
 }
 function goalDelConfirm(node){ if(!node) return;
@@ -3748,7 +4345,7 @@ function goalDelConfirm(node){ if(!node) return;
   const linked=(data.todo||[]).filter(t=>t.goalId&&ids.has(String(t.goalId)));
   const doneN=linked.filter(t=>!isRepeat(t)&&t.done).length;
   const taskTip=linked.length
-    ? `它和子项关联的 ${linked.length} 项任务（其中 ${doneN} 项已完成）不会被删除：任务记录保留，只解除目标关联；原本未安排进今日计划的会自动转入今日计划，完成状态和日期照旧。想删任务本身，请到今日计划里打开编辑后删除。`
+    ? `它和子项上关联的 ${linked.length} 项任务（其中 ${doneN} 项已完成）会随目标一起删除，并同步从其他设备移除。`
     : `它和子项下没有关联任务。`;
   const e=goalIndex()[node.id]; const parent=e?e.parentNode:null;
   let before=null, after=null;
@@ -3758,11 +4355,14 @@ function goalDelConfirm(node){ if(!node) return;
     after=nodePct(parent); parent.children=bak;      // 仅预览，不改数据
   }
   const delta=(before!=null&&after!=null&&before!==after)?` 上级进度会从 ${before}% 变为 ${after}%（比例调整，不是成果丢失）。`:'';
-  askConfirm("删除目标节点",`只删除目标结构本身，会连同它下面的 ${n-1} 个子项一起从树里移除。${taskTip}${delta}`,"删除",()=>{
+  askConfirm("删除目标节点",`会删除目标结构本身，连同它下面的 ${n-1} 个子项一起从树里移除。${taskTip}${delta}`,"删除",()=>{
     const b=parent?nodePct(parent):null;
-    const moved=goalRemove(node.id); persist();
+    const res=goalRemove(node.id); persist();
     if(parent&&b!=null){ const a=nodePct(parent); if(a!==b) toast(`删除子目标后，上级进度 ${b}% → ${a}%`); }
-    if(moved) toast(`${moved} 项任务已保留并解除目标关联（原本未安排的已转入今日计划）`);
+    if(res.tasks.length){
+      toastUndo(`已删除目标及 ${res.tasks.length} 条关联任务`,()=>{ goalRestore(res); persist(); renderHome(); },
+        `已恢复目标与 ${res.tasks.length} 条任务`);
+    } else toast(`已删除目标节点${res.goals>1?`（含 ${res.goals-1} 个子项）`:""}`);
   });
 }
 /* 从任意目标节点「加执行任务」= 新建一条任务并关联过去；默认只属于目标树，不自动进今日计划 */
@@ -3943,7 +4543,9 @@ function openGoalEditor(node, parent){
     const prevMode=editing?(d.pMode||"auto"):null;
     let notice="", movedSnap=null;
     if(!editing){
-      const nn={ id:Date.now(), lv:lvKey, title, children:[] };
+      const ms=Date.now(), iso=new Date(ms).toISOString();
+      const nn={ id:uniqueRecordId(ms), space:"work", createdAt:iso, updatedAt:iso, version:1, deletedAt:null,
+        origin:{ deviceId:syncDeviceId(), createdAt:ms }, lv:lvKey, title, children:[] };
       if(lvKey==="direction"){ nn.stage=(val("#f-gstage")||"").trim(); nn.week=(val("#f-gweek")||"").trim(); }
       else nn.deadline=(val("#f-gdeadline")||"").trim();
       nn.pMode=mode;
@@ -3953,9 +4555,10 @@ function openGoalEditor(node, parent){
         const before=nodePct(parent);
         parent.children=parent.children||[]; parent.children.push(nn);
         data.__goalOpen=data.__goalOpen||{}; data.__goalOpen[parent.id]=true;
+        touchRecord(parent);   // 子节点新增也改变父节点内容
         const after=nodePct(parent);
         if(after!==before) notice=`新增子目标后，上级进度 ${before}% → ${after}%：是分母变大导致的比例调整，不是已完成成果丢失。`;
-      } else { data.goal=data.goal||[]; data.goal.push(nn); }
+      } else { data.goal=data.goal||[]; data.goal.push(nn); data.__goalOrderAt=Date.now(); }
     } else {
       d.title=title;
       if(lvKey==="direction"){ d.stage=(val("#f-gstage")||"").trim(); d.week=(val("#f-gweek")||"").trim(); }
@@ -3963,6 +4566,7 @@ function openGoalEditor(node, parent){
       d.pMode=mode;
       if(mode==="manual") d.pManual=man;      // 切回自动时不清空 pManual，历史手动值保留但不参与计算
       if(mode==="check") d.pDone=!!d.pDone;
+      touchRecord(d);
       if(prevMode!==mode){
         if(mode==="manual") notice=`已切换为手动进度 ${man}%，不再与子目标计算相加。`;
         else if(mode==="check") notice=`已切换为完成状态：${d.pDone?'已完成':'未完成'}。`;
@@ -3976,6 +4580,8 @@ function openGoalEditor(node, parent){
         const beforeOld=oldParent?nodePct(oldParent):goalAvg(data.goal||[]).value;
         const beforeNew=newParent?nodePct(newParent):null;
         movedSnap=goalMove(d,newParent,moveDepth);
+        if(oldParent) touchRecord(oldParent);
+        if(newParent) touchRecord(newParent); else data.__goalOrderAt=Date.now();
         const afterOld=oldParent?nodePct(oldParent):goalAvg(data.goal||[]).value;
         const afterNew=newParent?nodePct(newParent):null;
         let mv=`已移到「${GOAL_LEVELS[moveDepth].name}」`;
@@ -4477,6 +5083,8 @@ buildNav();
 render();
 eyeEnsureTimer();   // 护眼专注的秒表常驻，切到别的板块也在走
 autoDailyBackup();  // 每天首次启动写一份快照（仅 Tauri 环境）
+/* 多端同步：首次进入起每 1 分钟轮询一次；编辑保存另走 8 秒防抖触发，不重复更密 */
+syncStartPoll();
 
 /* ---------- 窗口级拖放防护：拦截文件拖入 WebView 触发的页面导航（模块内部元素拖拽不受影响） ---------- */
 ["dragover","drop"].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault()));

@@ -175,6 +175,169 @@ fn pick_image_file(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
   }
 }
 
+/* ---------- WebDAV 同步（凭据走 Windows 系统级凭据存储，密码不进配置文件） ---------- */
+
+const SYNC_SERVICE: &str = "com.qingxu.workbench.sync";
+
+fn cred_entry(account: &str) -> Result<keyring::Entry, String> {
+  keyring::Entry::new(SYNC_SERVICE, account).map_err(|e| format!("打开凭据失败：{}", e))
+}
+
+/* 保存/更新应用密码；account 为登录账号（作为凭据的 user） */
+#[tauri::command]
+fn sync_cred_save(account: String, password: String) -> Result<(), String> {
+  if account.trim().is_empty() {
+    return Err("账号为空".into());
+  }
+  if password.is_empty() {
+    return Err("密码为空".into());
+  }
+  cred_entry(account.trim())?
+    .set_password(&password)
+    .map_err(|e| format!("保存密码失败：{}", e))
+}
+
+#[tauri::command]
+fn sync_cred_has(account: String) -> Result<bool, String> {
+  if account.trim().is_empty() {
+    return Ok(false);
+  }
+  match cred_entry(account.trim())?.get_password() {
+    Ok(p) => Ok(!p.is_empty()),
+    Err(keyring::Error::NoEntry) => Ok(false),
+    Err(e) => Err(format!("读取凭据失败：{}", e)),
+  }
+}
+
+#[tauri::command]
+fn sync_cred_clear(account: String) -> Result<(), String> {
+  if account.trim().is_empty() {
+    return Ok(());
+  }
+  match cred_entry(account.trim())?.delete_credential() {
+    Ok(_) => Ok(()),
+    Err(keyring::Error::NoEntry) => Ok(()),
+    Err(e) => Err(format!("清除凭据失败：{}", e)),
+  }
+}
+
+/* 发一次 WebDAV 请求。密码只在 Rust 内从凭据存储读取，Basic 头在此拼好。
+   返回 {status, body}；网络层失败返回 Err("offline:...")，由前端提示离线。 */
+#[tauri::command(async)]
+fn webdav_call(
+  method: String,
+  url: String,
+  account: String,
+  body: Option<String>,
+) -> Result<serde_json::Value, String> {
+  let password = cred_entry(account.trim())?
+    .get_password()
+    .map_err(|e| match e {
+      keyring::Error::NoEntry => "没有保存同步密码".to_string(),
+      other => format!("读取凭据失败：{}", other),
+    })?;
+  let auth = format!(
+    "Basic {}",
+    b64_encode(format!("{}:{}", account.trim(), password).as_bytes())
+  );
+  let agent = ureq::AgentBuilder::new()
+    .timeout_connect(std::time::Duration::from_secs(10))
+    .timeout(std::time::Duration::from_secs(15))
+    .user_agent("qingxu-desktop")
+    .build();
+  let req = agent.request(&method, &url).set("Authorization", &auth);
+  let result = match body {
+    Some(b) => req
+      .set("Content-Type", "application/json; charset=utf-8")
+      .send_string(&b),
+    None => req.call(),
+  };
+  match result {
+    Ok(resp) => Ok(serde_json::json!({
+      "status": resp.status(),
+      "body": resp.into_string().unwrap_or_default()
+    })),
+    Err(ureq::Error::Status(code, resp)) => Ok(serde_json::json!({
+      "status": code,
+      "body": resp.into_string().unwrap_or_default()
+    })),
+    Err(ureq::Error::Transport(t)) => Err(format!("offline:{}", t)),
+  }
+}
+
+fn now_ms() -> u128 {
+  std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map(|d| d.as_millis())
+    .unwrap_or(0)
+}
+
+/* 上传前本地留一份快照：backups/sync-<ms>.json，保留 7 天 */
+#[tauri::command(async)]
+fn sync_backup_save(app: tauri::AppHandle, content: String) -> Result<serde_json::Value, String> {
+  let base = app
+    .path()
+    .app_data_dir()
+    .map_err(|e| format!("找不到应用数据目录：{}", e))?;
+  let dir = base.join("backups");
+  std::fs::create_dir_all(&dir).map_err(|e| format!("创建备份目录失败：{}", e))?;
+  let ms = now_ms();
+  let file = dir.join(format!("sync-{}.json", ms));
+  std::fs::write(&file, content.as_bytes()).map_err(|e| format!("写入备份失败：{}", e))?;
+  let week: u128 = 7 * 24 * 3600 * 1000;
+  if let Ok(rd) = std::fs::read_dir(&dir) {
+    for entry in rd.flatten() {
+      let name = entry.file_name().to_string_lossy().to_string();
+      let Some(stem) = name
+        .strip_prefix("sync-")
+        .and_then(|s| s.strip_suffix(".json"))
+      else {
+        continue;
+      };
+      let Ok(stamp) = stem.parse::<u128>() else {
+        continue;
+      };
+      if ms.saturating_sub(stamp) > week {
+        let _ = std::fs::remove_file(entry.path());
+      }
+    }
+  }
+  Ok(serde_json::json!({ "file": file.to_string_lossy() }))
+}
+
+/* 合并冲突落盘：sync-conflicts/<deviceId>-<ms>.json */
+#[tauri::command(async)]
+fn sync_conflict_save(
+  app: tauri::AppHandle,
+  device_id: String,
+  content: String,
+) -> Result<serde_json::Value, String> {
+  let base = app
+    .path()
+    .app_data_dir()
+    .map_err(|e| format!("找不到应用数据目录：{}", e))?;
+  let dir = base.join("sync-conflicts");
+  std::fs::create_dir_all(&dir).map_err(|e| format!("创建冲突目录失败：{}", e))?;
+  let safe: String = device_id
+    .chars()
+    .map(|c| {
+      if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+        c
+      } else {
+        '_'
+      }
+    })
+    .collect();
+  let tag = if safe.is_empty() {
+    "device".to_string()
+  } else {
+    safe
+  };
+  let file = dir.join(format!("{}-{}.json", tag, now_ms()));
+  std::fs::write(&file, content.as_bytes()).map_err(|e| format!("写入冲突文件失败：{}", e))?;
+  Ok(serde_json::json!({ "file": file.to_string_lossy() }))
+}
+
 /* 切换 DevTools 窗口（Ctrl+Alt+I 调用）。
    Tauri 发布版默认移除 devtools，需要 Cargo.toml 里 tauri 的 `devtools` feature。
    WebviewWindow 上直接有 open_devtools / close_devtools / is_devtools_open（2.12 已核对源码）。 */
@@ -209,7 +372,13 @@ pub fn run() {
       export_backup,
       daily_backup,
       pick_image_file,
-      toggle_devtools
+      toggle_devtools,
+      sync_cred_save,
+      sync_cred_has,
+      sync_cred_clear,
+      webdav_call,
+      sync_backup_save,
+      sync_conflict_save
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");
