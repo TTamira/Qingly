@@ -222,13 +222,17 @@ fn sync_cred_clear(account: String) -> Result<(), String> {
 }
 
 /* 发一次 WebDAV 请求。密码只在 Rust 内从凭据存储读取，Basic 头在此拼好。
-   返回 {status, body}；网络层失败返回 Err("offline:...")，由前端提示离线。 */
+   headers 用于 1 字节探测（Range: bytes=0-0），可为空。
+   返回 {status, body, headers:{etag,last-modified,content-length,content-range}}：
+   前端据此判断远端是否变化；响应里没有的头不返回。
+   网络层失败返回 Err("offline:...")，由前端提示离线。 */
 #[tauri::command(async)]
 fn webdav_call(
   method: String,
   url: String,
   account: String,
   body: Option<String>,
+  headers: Option<std::collections::HashMap<String, String>>,
 ) -> Result<serde_json::Value, String> {
   let password = cred_entry(account.trim())?
     .get_password()
@@ -245,22 +249,46 @@ fn webdav_call(
     .timeout(std::time::Duration::from_secs(15))
     .user_agent("qingxu-desktop")
     .build();
-  let req = agent.request(&method, &url).set("Authorization", &auth);
+  let mut req = agent.request(&method, &url).set("Authorization", &auth);
+  if let Some(extra) = headers {
+    for (k, v) in extra {
+      req = req.set(&k, &v);
+    }
+  }
   let result = match body {
     Some(b) => req
       .set("Content-Type", "application/json; charset=utf-8")
       .send_string(&b),
     None => req.call(),
   };
+  /* 只回传判断"远端是否变化"需要的头，避免把 Cookie 等无关信息带到前端。
+     206 响应里 content-range 的 <总长> 才是文件真实大小（content-length 是 1）。 */
+  fn picked_headers(resp: &ureq::Response) -> serde_json::Value {
+    let mut out = serde_json::Map::new();
+    for name in ["etag", "last-modified", "content-length", "content-range"] {
+      if let Some(v) = resp.header(name) {
+        out.insert(name.to_string(), serde_json::Value::String(v.to_string()));
+      }
+    }
+    serde_json::Value::Object(out)
+  }
   match result {
-    Ok(resp) => Ok(serde_json::json!({
-      "status": resp.status(),
-      "body": resp.into_string().unwrap_or_default()
-    })),
-    Err(ureq::Error::Status(code, resp)) => Ok(serde_json::json!({
-      "status": code,
-      "body": resp.into_string().unwrap_or_default()
-    })),
+    Ok(resp) => {
+      let hs = picked_headers(&resp);
+      Ok(serde_json::json!({
+        "status": resp.status(),
+        "body": resp.into_string().unwrap_or_default(),
+        "headers": hs
+      }))
+    }
+    Err(ureq::Error::Status(code, resp)) => {
+      let hs = picked_headers(&resp);
+      Ok(serde_json::json!({
+        "status": code,
+        "body": resp.into_string().unwrap_or_default(),
+        "headers": hs
+      }))
+    }
     Err(ureq::Error::Transport(t)) => Err(format!("offline:{}", t)),
   }
 }

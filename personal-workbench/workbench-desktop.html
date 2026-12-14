@@ -825,6 +825,10 @@
     color:var(--drawer-text); background:var(--drawer-hover); border:1px solid var(--drawer-active); border-radius:9px;
     cursor:pointer; transition:background .15s; }
   .st-btn:hover { background:var(--drawer-active); }
+  /* 同步状态点：灰=未同步/未配置，绿=上次成功，红=上次失败（悬停看原因） */
+  .sync-dot { width:7px; height:7px; border-radius:50%; background:var(--text-secondary); flex:0 0 auto; }
+  .sync-dot.ok { background:#5f9e73; }
+  .sync-dot.err { background:var(--danger); }
 
   /* ---------- 分类页签 ---------- */
   .tabbar { display:flex; gap:8px; flex-wrap:wrap; margin: 14px 0 2px; }
@@ -1148,7 +1152,7 @@
       <div class="st-actions">
         <div class="st-btn" id="btnExport" title="把当前数据导出成一个文件">导出</div>
         <div class="st-btn" id="btnImport" title="从导出的文件恢复数据">导入</div>
-        <div class="st-btn" id="btnSync" title="多端同步">同步</div>
+        <div class="st-btn" id="btnSync" title="多端同步"><span class="sync-dot" id="syncDot"></span>同步</div>
       </div>
     </div>
     <div class="foot" id="foot">数据存在本机 · 换设备请先导出</div>
@@ -1644,7 +1648,13 @@ migrateGoal();
   data.goal.push(dir);
   data.__pythonGoalInjected=true;
   store.save();   // 启动阶段只 save，不 render（render 等后面的主流程）
+  markLocalChange();
 })();
+
+/* 启动注入/补元数据会改本地数据（注入的目标树、旧记录的时间戳等）：先记标记，
+   等下面的同步模块就绪后再置脏并进上传窗口，避免这些改动要等 24 小时兜底才上云。 */
+var __localChangePending=false;
+function markLocalChange(){ __localChangePending=true; }
 
 /* 同步元数据兜底：启动后新建/注入的记录补 createdAt/updatedAt/version/deletedAt/space。
    旧记录不补 origin（身份保持未知，避免两端各写一套 origin 造成撞号）。 */
@@ -1661,7 +1671,7 @@ migrateGoal();
   const walk=ns=>(ns||[]).forEach(n=>{ fixRecord(n); walk(n.children); });
   ["todo","schedule","review","idea"].forEach(k=>(data[k]||[]).forEach(fixRecord));
   walk(data.goal||[]);
-  if(changed) store.save();
+  if(changed){ store.save(); markLocalChange(); }
 })();
 
 /* 某个节点下面挂着的「执行任务」= 今日计划数据里关联过来的任务（任意层级都可以挂） */
@@ -3443,20 +3453,32 @@ function exportData(){
   downloadJSON(payload, name);
   toast("已导出 · 本地资料和私人空间不在备份里");
 }
-/* 真正写入导入数据：只替换工作桶，私人空间与本地资料保持本机原样 */
+/* 真正写入导入数据：只替换工作桶，私人空间与本地资料保持本机原样。
+   导入是本机改动：删掉的记录补墓碑（否则下次同步会按「远端独有」加回来），
+   带回的记录撤掉墓碑（否则会被删除清单再删一次），最后置脏进上传窗口。 */
 function applyImport(d){
-  const curPriv={}, curLocal={};
+  const curPriv={}, curLocal={}, oldWork={};
+  const oldTomb=Array.isArray(data.__tombstones)?JSON.parse(JSON.stringify(data.__tombstones)):[];
   CONFIG.modules.forEach(m=>{
     if(bucketOf(m.key)==="private") curPriv[m.key]=Array.isArray(data[m.key])?data[m.key]:JSON.parse(JSON.stringify(m.seed||[]));
     if(bucketOf(m.key)==="local")   curLocal[m.key]=Array.isArray(data[m.key])?data[m.key]:JSON.parse(JSON.stringify(m.seed||[]));
   });
+  SYNC_MODULES.forEach(k=>{ oldWork[k]=Array.isArray(data[k])?JSON.parse(JSON.stringify(data[k])):[]; });
   data=d;
   CONFIG.modules.forEach(m=>{
     if(bucketOf(m.key)==="private") data[m.key]=curPriv[m.key];
     else if(bucketOf(m.key)==="local") data[m.key]=curLocal[m.key];
     else if(!Array.isArray(data[m.key])) data[m.key]=JSON.parse(JSON.stringify(m.seed||[]));
   });
-  store.save(); applyTheme(); renderThemeBar(); buildNav(); render();
+  data.__tombstones=mergeTombstones(oldTomb, Array.isArray(d.__tombstones)?d.__tombstones:[]);
+  SYNC_MODULES.forEach(k=>{
+    const next=new Set((data[k]||[]).map(r=>String(r&&r.id)));
+    (data[k]||[]).forEach(r=>{ if(r&&r.id!=null) dropTombstone(k,String(r.id)); });
+    (oldWork[k]||[]).forEach(r=>{ if(r&&r.id!=null&&!next.has(String(r.id))) addTombstone(k,String(r.id)); });
+  });
+  store.save();
+  qxSync.noteLocalChange();
+  applyTheme(); renderThemeBar(); buildNav(); render();
 }
 function importData(){
   const inp=document.createElement("input"); inp.type="file"; inp.accept=".json,application/json";
@@ -3750,6 +3772,50 @@ function mergeSnapshots(local,remote){
   };
 }
 
+/* 递归比较 goal 节点：自身内容严格相等，子节点顺序无关。 */
+function nodeSame(a,b){
+  const pa=Object.assign({},a||{}), pb=Object.assign({},b||{});
+  delete pa.children; delete pb.children;
+  if(!deepEqual(pa,pb)) return false;
+  return listSame(Array.isArray(a&&a.children)?a.children:[],
+    Array.isArray(b&&b.children)?b.children:[], nodeSame);
+}
+/* 顺序无关的集合比较：按 id 配对后比内容，顺序本身不算差异。 */
+function listSame(a,b,eq,key){
+  if(a.length!==b.length) return false;
+  const k=key||(x=>String(x&&x.id));
+  const used=new Array(b.length).fill(false);
+  for(const item of a){
+    let at=-1;
+    for(let i=0;i<b.length;i++){
+      if(used[i]) continue;
+      if(k(b[i])!==k(item)) continue;
+      if(!(eq||deepEqual)(item,b[i])) continue;
+      at=i; break;
+    }
+    if(at<0) return false;
+    used[at]=true;
+  }
+  return true;
+}
+/* 合并结果与某一端内容是否完全一致（忽略 exportedAt / app / version 这类非业务字段）。
+   用于判断「需不需要写本地」「需不需要整包上传」，与手机版 changedVsLocal / changedVsRemote 同口径。
+   [ignoreOrder] 用于上传判定：远端把新增记录插在别处时数组顺序不同不算内容变化，
+   goal 子节点同理——顺序本身不是上传理由。 */
+function snapshotSame(a,b,ignoreOrder){
+  if(!a||!b) return false;
+  if((+a.__goalOrderAt||0)!==(+b.__goalOrderAt||0)) return false;
+  if(ignoreOrder){
+    const tombEq=(x,y)=>!!(x&&y&&x.type===y.type&&deepEqual(x,y));
+    const tombKey=t=>String(t&&t.type)+"::"+String(t&&t.id);
+    if(!listSame(a.__tombstones||[],b.__tombstones||[],tombEq,tombKey)) return false;
+    return SYNC_MODULES.every(k=>listSame((a.data&&a.data[k])||[],
+      (b.data&&b.data[k])||[], k==="goal"?nodeSame:null));
+  }
+  if(!deepEqual(a.__tombstones||[],b.__tombstones||[])) return false;
+  return SYNC_MODULES.every(k=>deepEqual((a.data&&a.data[k])||[],(b.data&&b.data[k])||[]));
+}
+
 /* ---------- 快照读写 ---------- */
 function syncSnapshot(){
   const out={
@@ -3768,16 +3834,30 @@ function syncSnapshotEmpty(snap){
 /* ---------- 网络小工具 ---------- */
 function syncFail(kind,message,status){ const e=new Error(message); e.syncKind=kind; e.status=status||0; return e; }
 function syncFailFromStatus(s){
-  if(s===401||s===403) return syncFail("unauthorized","认证失败，请检查账号与应用密码",s);
+  if(s===401) return syncFail("unauthorized","凭据错误：账号或应用密码不正确（401）",s);
+  /* 坚果云把「本月上传流量/空间用尽」也按 403 返回，提示里同时给出两种可能 */
+  if(s===403) return syncFail("unauthorized","认证失败，或本月上传流量/空间已用尽（403）",s);
   if(s===404) return syncFail("notFound","远端路径不存在，请检查服务器地址与路径",s);
   if(s===409||s===423) return syncFail("conflict","远端目录不可写，请检查路径权限",s);
+  if(s===507) return syncFail("quota","远端空间或上传配额已用尽（507）",s);
   if(s>=500) return syncFail("server","远端服务异常，请稍后再试",s);
   return syncFail("protocol","同步失败：HTTP "+s,s);
 }
-async function davCall(method,url,body){
+/* 从 Content-Range（bytes 0-0/1234）里取文件真实总长；没有或为 * 时返回 null */
+function contentRangeTotal(v){
+  if(!v) return null;
+  const s=String(v), i=s.lastIndexOf("/");
+  if(i<0) return null;
+  const n=s.slice(i+1).trim();
+  if(!n||n==="*") return null;
+  const num=Number(n);
+  return Number.isFinite(num)&&num>=0?num:null;
+}
+async function davCall(method,url,body,headers){
   try{
-    const r=await tauriInvoke("webdav_call",{ method, url, account:(syncCfg().account||""), body:(body==null?null:body) });
-    return r||{ status:0, body:"" };
+    const r=await tauriInvoke("webdav_call",{ method, url, account:(syncCfg().account||""),
+      body:(body==null?null:body), headers:(headers||null) });
+    return r||{ status:0, body:"", headers:{} };
   }catch(e){
     const msg=String((e&&e.message)||e||"");
     if(msg.indexOf("offline:")===0) throw syncFail("offline","离线或网络不可用，已保留本地数据");
@@ -3787,34 +3867,68 @@ async function davCall(method,url,body){
 
 /* ---------- 单流程同步 ---------- */
 const qxSync = {
-  _running:null, _queued:false, _applying:false, _timer:0, _last:null,
+  _running:null, _queued:false, _queuedFull:false, _applying:false, _timer:0, _last:null,
+  _failStreak:0, _retryAt:0, _backoff:0,
   configured(){ const c=syncCfg(); return !!(String(c.url||"").trim()&&String(c.account||"").trim()); },
-  /* 编辑保存后防抖 8 秒触发一次；合并写回本地时不触发，避免自激 */
+  /* 本地有未上传改动：探针说「远端没变化」时也要把它传上去 */
+  _dirty(){ return !!syncCfg().dirty; },
+  _setDirty(v){ const c=syncCfg(); if(v) c.dirty=true; else delete c.dirty; syncCfgSave(c); },
+  /* 本地数据被整块改过（编辑、导入、启动注入）：置脏并进 5 分钟上传窗口 */
+  noteLocalChange(){
+    this._setDirty(true);
+    if(!this.configured()) return;
+    if(this._timer) return;
+    this._timer=setTimeout(()=>{ this._timer=0; this.run("edit"); }, SYNC_UPLOAD_WINDOW_MS);
+  },
+  /* 编辑保存后攒 5 分钟统一上传：窗口内连续编辑合并成一次 PUT，到点即触发，不依赖聚焦 */
   noteEdit(){
-    if(this._applying||!this.configured()) return;
-    clearTimeout(this._timer);
-    this._timer=setTimeout(()=>{ this._timer=0; this.run("edit"); },8000);
+    if(this._applying) return;
+    this.noteLocalChange();
   },
   run(reason){
-    if(this._running){ this._queued=true; return this._running; }
-    const p=this._drive(reason);
+    const now=Date.now();
+    /* 403/5xx/配额失败期间按指数退避，手动同步不受限制（配额恢复后可直接生效） */
+    if(reason!=="manual"&&this._retryAt&&now<this._retryAt)
+      return Promise.resolve(this._last||{status:"ok",message:"退避中，稍后自动重试"});
+    /* 启动/聚焦/轮询一律先探针；只有 24 小时兜底（服务端无 ETag 时为低频兜底）才整包 */
+    const full=this._fullPullDue(now);
+    if(this._running){ this._queued=true; if(full) this._queuedFull=true; return this._running; }
+    const p=this._drive(full,reason);
     this._running=p;
     return p;
   },
-  async _drive(reason){
+  _fullPullDue(now){
+    const c=syncCfg();
+    const interval=c.noValidator?SYNC_NO_VALIDATOR_MS:SYNC_FULL_PULL_MS;
+    const last=+c.lastFullAt||0;
+    if(!last) return false;   /* 首次启动先走探针，整包兜底从本次起算 */
+    return now-last>=interval;
+  },
+  _markFull(now){ const c=syncCfg(); c.lastFullAt=now; syncCfgSave(c); },
+  _noteBackoff(r){
+    if(r&&r.status==="ok"){ this._failStreak=0; this._backoff=0; this._retryAt=0; return; }
+    const s=+((r&&r.httpStatus)||0);
+    /* 401 是账号/应用密码错误：重试无用，起步间隔就拉开（5 分钟起），避免每 12 分钟空打 */
+    if(!(s===401||s===403||s>=500||(r&&r.status==="quota"))) return;
+    this._failStreak=Math.min(this._failStreak+1,16);
+    const base=s===401?SYNC_BACKOFF_AUTH_BASE_MS:SYNC_BACKOFF_BASE_MS;
+    this._backoff=Math.min(base*Math.pow(2,this._failStreak-1),SYNC_BACKOFF_MAX_MS);
+    this._retryAt=Date.now()+this._backoff;
+  },
+  async _drive(full,reason){
     try{
-      let r=await this._once();
-      while(this._queued){ this._queued=false; r=await this._once(); }
-      this._last=r; this._record(r); this._paint(r,reason);
+      let r=await this._once(full);
+      while(this._queued){ this._queued=false; const q=this._queuedFull; this._queuedFull=false; r=await this._once(q); }
+      this._last=r; this._noteBackoff(r); this._record(r); this._paint(r,reason);
       return r;
     } finally { this._running=null; }
   },
-  async _once(){
-    let r=await this._attempt();
-    if(r.status==="offline"){ await new Promise(res=>setTimeout(res,700)); r=await this._attempt(); }
+  async _once(forceFull){
+    let r=await this._attempt(forceFull);
+    if(r.status==="offline"){ await new Promise(res=>setTimeout(res,700)); r=await this._attempt(forceFull); }
     return r;
   },
-  async _attempt(){
+  async _attempt(forceFull){
     const cfg=syncCfg();
     if(!String(cfg.url||"").trim()||!String(cfg.account||"").trim())
       return { status:"notConfigured", message:"未配置服务器地址或账号" };
@@ -3823,17 +3937,37 @@ const qxSync = {
     catch(e){ return { status:"failed", message:"读取密码失败："+((e&&e.message)||e) }; }
     if(!has) return { status:"notConfigured", message:"缺少应用密码，请重新填写" };
 
+    const now=Date.now();
+    const fullDue=!!forceFull||this._fullPullDue(now);
+    if(!syncCfg().lastFullAt) this._markFull(now);   /* 整包兜底计时起点 */
+    const noValidator=!!syncCfg().noValidator;
+    /* 服务端不给 ETag 且还没到低频整包时间：本轮不发任何请求，避免逐轮整包 */
+    if(noValidator&&!fullDue&&!this._dirty())
+      return { status:"ok", message:"远端无变化", at:now, unchanged:true };
+
     let remoteText;
-    try{ remoteText=await this._fetch(); }
+    try{
+      /* 有本地改动又无法校验远端时，必须整包拉一次再合并，不能盲传 */
+      const needFull=fullDue||(noValidator&&this._dirty());
+      const f=await this._fetch(needFull);
+      if(fullDue) this._markFull(Date.now());
+      if(f.notModified){
+        /* 探针说远端没变：只有本地还有未上传改动时才上传 */
+        if(!this._dirty()) return { status:"ok", message:"远端无变化", at:now, unchanged:true };
+        return await this._uploadLocal();
+      }
+      remoteText=f.missing?null:(f.text||"");
+    }
     catch(e){ return this._fromError(e); }
 
     const local=syncSnapshot();
     if(remoteText==null){
-      if(syncSnapshotEmpty(local)) return { status:"ok", message:"远端还没有数据，本地也尚未记录" };
+      if(syncSnapshotEmpty(local)){ this._settleDirty(local); return { status:"ok", message:"远端还没有数据，本地也尚未记录" }; }
       try{ await tauriInvoke("sync_backup_save",{ content:JSON.stringify(local,null,2) }); }
       catch(e){ return { status:"backupFailed", message:"上传前快照失败，已取消本次同步" }; }
       try{ await this._upload(local); }
       catch(e){ const r=this._fromError(e); r.message="首次上传失败："+r.message; return r; }
+      this._settleDirty(local);
       return { status:"ok", message:"已把本地数据上传到远端", added:SYNC_MODULES.reduce((s,k)=>s+local.data[k].length,0) };
     }
     if(!String(remoteText).trim()) return { status:"remoteInvalid", message:"远端文件为空，已保留本地数据" };
@@ -3846,31 +3980,150 @@ const qxSync = {
       remote=j;
     }catch(e){ return { status:"remoteInvalid", message:"远端文件无法识别，已保留本地数据" }; }
 
-    const outcome=mergeSnapshots(local,remote);
-    const st=outcome.stats;
-    const needs=st.localOnly>0||st.adoptedRemote>0||st.remoteOnly>0||st.tombstoned>0||outcome.conflicts.length>0;
-    if(!needs) return { status:"ok", message:"已是最新", at:Date.now() };
+    let base=local;
+    let outcome=mergeSnapshots(base,remote);
+    const st=()=>outcome.stats;
+    /* 与手机版对齐：合并结果 ≠ 本机才落盘，合并结果 ≠ 远端才上传。
+       写回前夹着两次 IPC（冲突存档、上传前快照），用户可能在这段时间里继续编辑：
+       每次写回前重新取一次本地，变了就用最新本地重新合并（最多 3 轮），
+       绝不用旧结果整体覆盖；连续几轮都在变就保留脏标记，留到下一轮。
+       上传判定忽略数组顺序：远端把新记录插在别处不算内容变化，不因此回传整包。 */
+    for(let round=0; round<3; round++){
+      const needsApply=!snapshotSame(outcome.snapshot,base);
+      const needsUpload=!snapshotSame(outcome.snapshot,remote,true);
+      if(!needsApply&&!needsUpload){ this._settleDirty(outcome.snapshot); return { status:"ok", message:"已是最新", at:Date.now() }; }
 
-    if(outcome.conflicts.length){
-      try{ await tauriInvoke("sync_conflict_save",{ deviceId:syncDeviceId(),
-        content:JSON.stringify({ at:new Date().toISOString(), deviceId:syncDeviceId(), conflicts:outcome.conflicts },null,2) }); }
-      catch(e){}
+      if(outcome.conflicts.length){
+        try{ await tauriInvoke("sync_conflict_save",{ deviceId:syncDeviceId(),
+          content:JSON.stringify({ at:new Date().toISOString(), deviceId:syncDeviceId(), conflicts:outcome.conflicts },null,2) }); }
+        catch(e){}
+      }
+      try{ await tauriInvoke("sync_backup_save",{ content:JSON.stringify(base,null,2) }); }
+      catch(e){ return { status:"backupFailed", message:"上传前快照失败，已取消本次同步" }; }
+
+      /* 写回闸门：期间本地被用户改过就重算，不覆盖 */
+      const current=syncSnapshot();
+      if(!snapshotSame(current,base)){
+        if(round>=2){
+          this._setDirty(true);
+          return { status:"ok", message:"本地刚有新的改动，本轮不再写回，稍后自动重试", at:Date.now() };
+        }
+        base=current;
+        outcome=mergeSnapshots(base,remote);
+        continue;
+      }
+
+      if(needsApply&&!this._writeLocal(outcome)) return { status:"failed", message:"本地保存失败，已保留原数据" };
+
+      if(needsUpload){
+        try{ await this._upload(outcome.snapshot); }
+        catch(e){ const r=this._fromError(e); r.message="已合并到本地，但上传失败："+r.message; return r; }
+      }
+      /* 上传/写盘期间若又有新编辑，脏标记留着，下一轮补传；没有则清掉并取消 5 分钟窗口，
+         保证「同一次编辑只产生一次整包上传」 */
+      this._settleDirty(outcome.snapshot);
+
+      const s=st();
+      return { status:"ok", message:`${needsUpload?"已同步":"已拉取远端更新"} · 新增 ${s.remoteOnly} · 更新 ${s.adoptedRemote} · 删除 ${s.tombstoned} · 冲突 ${outcome.conflicts.length}`,
+        added:s.remoteOnly, modified:s.adoptedRemote, deletions:s.tombstoned, conflicts:outcome.conflicts.length, at:Date.now() };
     }
-    try{ await tauriInvoke("sync_backup_save",{ content:JSON.stringify(local,null,2) }); }
-    catch(e){ return { status:"backupFailed", message:"上传前快照失败，已取消本次同步" }; }
-    if(!this._writeLocal(outcome)) return { status:"failed", message:"本地保存失败，已保留原数据" };
-
-    try{ await this._upload(outcome.snapshot); }
-    catch(e){ const r=this._fromError(e); r.message="已合并到本地，但上传失败："+r.message; return r; }
-
-    return { status:"ok", message:`已同步 · 新增 ${st.remoteOnly} · 更新 ${st.adoptedRemote} · 删除 ${st.tombstoned} · 冲突 ${outcome.conflicts.length}`,
-      added:st.remoteOnly, modified:st.adoptedRemote, deletions:st.tombstoned, conflicts:outcome.conflicts.length, at:Date.now() };
+    this._setDirty(true);
+    return { status:"ok", message:"本地改动还在持续变化，稍后自动重试", at:Date.now() };
   },
-  async _fetch(){
-    const r=await davCall("GET",syncFileUrl(),null);
-    if(r.status===404||r.status===409) return null;
-    if(r.status>=200&&r.status<300) return r.body||"";
-    throw syncFailFromStatus(r.status);
+  /* 探针说「远端没变化」但本地有改动：备份后把本地整包传上去 */
+  async _uploadLocal(){
+    let local=syncSnapshot();
+    if(syncSnapshotEmpty(local)){ this._settleDirty(local); return { status:"ok", message:"已是最新", at:Date.now() }; }
+    /* 备份是 IPC，期间用户可能又改了：临传前重取一次，变了就换用最新本地（最多 3 轮） */
+    for(let round=0; round<3; round++){
+      try{ await tauriInvoke("sync_backup_save",{ content:JSON.stringify(local,null,2) }); }
+      catch(e){ return { status:"backupFailed", message:"上传前快照失败，已取消本次同步" }; }
+      const current=syncSnapshot();
+      if(snapshotSame(current,local)) break;
+      if(round>=2){
+        this._setDirty(true);
+        return { status:"ok", message:"本地刚有新的改动，本轮不再上传，稍后自动重试", at:Date.now() };
+      }
+      local=current;
+    }
+    try{ await this._upload(local); }
+    catch(e){ const r=this._fromError(e); r.message="本地改动上传失败："+r.message; return r; }
+    this._settleDirty(local);
+    return { status:"ok", message:"已上传本地改动", at:Date.now() };
+  },
+  /* 同步收尾：本地仍与刚写回/上传的内容一致才算干净；干净时顺手取消 5 分钟上传窗口 */
+  _settleDirty(snapshot){
+    const pending=!snapshotSame(syncSnapshot(),snapshot);
+    this._setDirty(pending);
+    if(!pending) this._clearUploadWindow();
+    return pending;
+  },
+  _clearUploadWindow(){ if(this._timer){ clearTimeout(this._timer); this._timer=0; } },
+  /* 远端校验信息（ETag / Content-Range 总长）随本地配置保存，重启后接着用 */
+  _meta(){
+    const m=syncCfg().remoteMeta;
+    return (m&&typeof m==="object")?m:{};
+  },
+  /* 记录响应头里的 ETag（长度只作附带信息）；拿不到 ETag 时不存「只有长度」的元信息，
+     改记「该服务端不支持校验」，由调用方退到低频整包，而不是每轮探针 + 整包。 */
+  _saveMeta(r){
+    const h=(r&&r.headers)||{};
+    const cfg=syncCfg();
+    if(h.etag){
+      const meta={ at:Date.now(), etag:h.etag };
+      const total=contentRangeTotal(h["content-range"]);
+      if(total!=null) meta.length=String(total);
+      cfg.remoteMeta=meta;
+      delete cfg.noValidator;
+      syncCfgSave(cfg);
+      return true;
+    }
+    delete cfg.remoteMeta;
+    cfg.noValidator=true;
+    syncCfgSave(cfg);
+    return false;
+  },
+  /* 只比 ETag：坚果云 HEAD 不返回 ETag、带条件头会 403，长度/时间不能作为「无变化」依据 */
+  _sameEtag(meta,h){
+    const et=h&&h.etag;
+    return !!(meta&&meta.etag&&et&&meta.etag===et);
+  },
+  /* 探测远端是否变化：GET + Range: bytes=0-0。
+     206 只读响应头（正文仅 1 字节），与本地缓存的 ETag 相同即视为无变化；
+     服务端忽略 Range 直接回 200 时，正文就是完整内容，按完整拉取处理。
+     不再发 If-None-Match / If-Modified-Since（坚果云会回 403），也不用 HEAD 比对。 */
+  async _fetch(forceFull){
+    const url=syncFileUrl();
+    let probeHeaders=null;
+    if(!forceFull){
+      const probe=await davCall("GET",url,null,{ Range:"bytes=0-0" });
+      if(probe.status===404||probe.status===409) return { missing:true };
+      if(probe.status===206){
+        probeHeaders=probe.headers||{};
+        if(this._sameEtag(this._meta(),probeHeaders)){
+          this._saveMeta(probe);
+          return { notModified:true };
+        }
+        /* ETag 不同或本地没有：继续完整 GET */
+      } else if(probe.status>=200&&probe.status<300){
+        this._saveMeta(probe);
+        return { text:probe.body||"" };
+      } else {
+        throw syncFailFromStatus(probe.status);
+      }
+    }
+    const g=await davCall("GET",url,null,null);
+    if(g.status===404||g.status===409) return { missing:true };
+    if(g.status>=200&&g.status<300){
+      /* 完整 GET 不回 ETag 时沿用探针的 ETag（同一版本），否则下一轮又要整包下载；
+         两者都没有则标记「服务端不支持校验」，退到低频整包。 */
+      const hs=g.headers||{};
+      if(hs.etag) this._saveMeta(g);
+      else if(probeHeaders&&probeHeaders.etag) this._saveMeta({ headers:probeHeaders });
+      else this._saveMeta(g);
+      return { text:g.body||"" };
+    }
+    throw syncFailFromStatus(g.status);
   },
   async _upload(snap){
     const body=JSON.stringify(Object.assign({},snap,{ exportedAt:new Date().toISOString() }));
@@ -3880,8 +4133,20 @@ const qxSync = {
       if(!(mk.status>=200&&mk.status<300)&&mk.status!==405&&mk.status!==301) throw syncFailFromStatus(mk.status);
       r=await davCall("PUT",syncFileUrl(),body);
     }
-    if(r.status>=200&&r.status<300) return true;
+    if(r.status>=200&&r.status<300){ await this._refreshMeta(r); return true; }
     throw syncFailFromStatus(r.status);
+  },
+  /* 上传成功后刷新校验信息：优先用 PUT 响应里的 ETag；
+     没有就补一次 1 字节 Range 探针（HEAD 在坚果云不返回 ETag）；
+     两者都没有则标记「服务端不支持校验」。 */
+  async _refreshMeta(putResp){
+    const h=(putResp&&putResp.headers)||{};
+    if(h.etag){ this._saveMeta(putResp); return; }
+    try{
+      const probe=await davCall("GET",syncFileUrl(),null,{ Range:"bytes=0-0" });
+      if(probe.status>=200&&probe.status<300&&this._saveMeta(probe)) return;
+    }catch(e){}
+    const cfg=syncCfg(); delete cfg.remoteMeta; cfg.noValidator=true; syncCfgSave(cfg);
   },
   _writeLocal(outcome){
     const snap=outcome.snapshot;
@@ -3891,43 +4156,118 @@ const qxSync = {
       data.__tombstones=snap.__tombstones||[];
       data.__goalOrderAt=Math.max(+data.__goalOrderAt||0,+snap.__goalOrderAt||0);
       const ok=store.save();
+      /* 合并结果已落到本机：若随后上传失败，脏标记保证下次补传。
+         这里不动 5 分钟上传窗口（窗口由同步收尾统一决定），否则窗口被取消后
+         同一次编辑会在下一轮再整包上传一次。 */
+      this._setDirty(true);
       render();
       return ok;
     } finally {
       this._applying=false;
-      clearTimeout(this._timer); this._timer=0;
     }
   },
   _record(r){
     const cfg=syncCfg();
     cfg.lastSyncAt=Date.now();
-    cfg.lastResult=r.message;
-    cfg.lastStatus=r.status;
+    cfg.lastResult=r.message||"";
+    cfg.lastStatus=r.status||"";
+    const failed=!!r.status&&r.status!=="ok"&&!(r.status==="notConfigured"&&!this.configured());
+    if(failed){
+      cfg.lastFailAt=Date.now();
+      cfg.lastFailMessage=r.message||"同步失败";
+      cfg.lastFailStatus=r.status;
+    } else {
+      delete cfg.lastFailAt; delete cfg.lastFailMessage; delete cfg.lastFailStatus;
+    }
     syncCfgSave(cfg);
   },
   _fromError(e){
     const kind=(e&&e.syncKind)||"protocol";
     const map={ offline:"offline", unauthorized:"unauthorized", notFound:"failed",
-      conflict:"failed", server:"failed", protocol:"failed" };
-    return { status:map[kind]||"failed", message:(e&&e.message)||"同步失败" };
+      conflict:"failed", server:"failed", quota:"failed", protocol:"failed" };
+    return { status:map[kind]||"failed", message:(e&&e.message)||"同步失败",
+      httpStatus:(e&&e.status)||0 };
   },
   _paint(r,reason){
-    const el=document.getElementById("sync-state");
-    if(el) el.textContent=syncStateText();
+    syncPaint();  /* 侧栏状态点 + 同步弹窗里的状态/失败原因 */
     if(reason==="manual"&&r&&r.message) toast(r.message);
   }
 };
-/* 1 分钟轮询：配置保存后立即开始，已开始则不重复 */
-let syncPollTimer=0;
+/* 轮询间隔：10~15 分钟区间取 12 分钟。已无变化时只有一次 1 字节 Range 探针，几乎不耗下载额度。 */
+const SYNC_POLL_MS = 12*60*1000;
+/* 窗口聚焦去重：5 分钟内反复切窗口只同步一次 */
+const SYNC_FOCUS_MIN_MS = 5*60*1000;
+/* 编辑后统一上传窗口：窗口内多次编辑合并成一次 PUT，到点即触发（不依赖聚焦） */
+const SYNC_UPLOAD_WINDOW_MS = 5*60*1000;
+/* 每 24 小时一次无条件整包兜底（即使探针说没变） */
+const SYNC_FULL_PULL_MS = 24*60*60*1000;
+/* 服务端不支持校验（无 ETag）时的低频整包间隔 */
+const SYNC_NO_VALIDATOR_MS = 60*60*1000;
+/* 403/5xx/配额失败的指数退避：起点 30 秒，上限 1 小时；401 凭据错误从 5 分钟起 */
+const SYNC_BACKOFF_BASE_MS = 30*1000;
+const SYNC_BACKOFF_AUTH_BASE_MS = 5*60*1000;
+const SYNC_BACKOFF_MAX_MS = 60*60*1000;
+/* 启动阶段的本地改动（注入/补元数据）：同步模块已就绪，这里补置脏并进上传窗口 */
+if(__localChangePending){ __localChangePending=false; qxSync.noteLocalChange(); }
+let syncPollTimer=0, syncFocusAt=0;
+/* 配置保存后立即开始轮询，并在启动时先探针同步一次；已开始则不重复 */
 function syncStartPoll(){
-  if(syncPollTimer||!qxSync.configured()) return;
-  syncPollTimer=setInterval(()=>{ qxSync.run("poll"); }, 60*1000);
+  if(!qxSync.configured()) return;
+  if(!syncPollTimer){
+    syncPollTimer=setInterval(()=>{
+      if(document.hidden) return;   /* 最小化/切到后台不密集轮询 */
+      qxSync.run("poll");
+    }, SYNC_POLL_MS);
+    /* 聚焦去重从启动这次同步起算，避免刚拉完又被一次 focus 重复拉 */
+    syncFocusAt=Date.now();
+    qxSync.run("start");
+  }
+  syncPaint();
 }
+/* 窗口重新获得焦点时同步一次（先探针）；5 分钟内反复切换窗口不重复请求 */
+function syncOnFocus(){
+  if(document.hidden||!qxSync.configured()) return;
+  const now=Date.now();
+  if(now-syncFocusAt<SYNC_FOCUS_MIN_MS) return;
+  syncFocusAt=now;
+  qxSync.run("focus");
+}
+window.addEventListener("focus",syncOnFocus);
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden) syncOnFocus(); });
+
+function syncWhen(ms){ try{ return new Date(ms).toLocaleString(); }catch(e){ return ""; } }
 function syncStateText(){
   const c=syncCfg();
   if(!c.lastSyncAt) return "尚未同步";
-  let when=""; try{ when=new Date(c.lastSyncAt).toLocaleString(); }catch(e){}
-  return `上次同步：${when}${c.lastResult?" · "+c.lastResult:""}`;
+  return `上次同步：${syncWhen(c.lastSyncAt)}${c.lastResult?" · "+c.lastResult:""}`;
+}
+function syncFailText(){
+  const c=syncCfg();
+  if(!c.lastFailMessage) return "";
+  return `上次失败：${syncWhen(c.lastFailAt)} · ${c.lastFailMessage}`;
+}
+/* 侧栏状态点：灰=未配置/未同步，绿=上次成功，红=上次失败（含配额、认证、超时） */
+function syncDotState(){
+  const c=syncCfg();
+  if(!qxSync.configured()) return "idle";
+  if(c.lastFailMessage) return "err";
+  if(c.lastSyncAt) return "ok";
+  return "idle";
+}
+function syncPaint(){
+  const s=syncDotState();
+  const dot=document.getElementById("syncDot");
+  if(dot){
+    dot.className="sync-dot"+(s==="ok"?" ok":s==="err"?" err":"");
+    dot.title = s==="err" ? syncFailText() : (s==="ok" ? "同步正常" : "尚未同步");
+  }
+  const st=document.getElementById("sync-state");
+  if(st) st.textContent=syncStateText();
+  const ft=document.getElementById("sync-fail");
+  if(ft){
+    ft.textContent=syncFailText();
+    ft.style.display=ft.textContent?"":"none";
+  }
 }
 
 /* 手动同步：先确认配置与密码已保存 */
@@ -3941,16 +4281,18 @@ function openSync(){
   const c=syncCfg();
   const overlay=document.createElement("div"); overlay.className="overlay";
   overlay.innerHTML=`<div class="modal" style="width:480px"><h3>多端同步 · 坚果云</h3>
-    <div class="sub">与手机版共用远端的 qingxu/qingxu-sync.json。密码只存 Windows 凭据，不写进配置文件、备份或日志。</div>
+    <div class="sub">与手机版共用远端的 qingxu/qingxu-sync.json。密码只存 Windows 凭据，不写进配置文件、备份或日志。平时每 12 分钟检查一次，远端没变化就只发一个 1 字节的 Range 探测，不下载整包；编辑后攒 5 分钟统一上传一次；窗口最小化时不轮询。启动与重新聚焦先探测 ETag，变了才整包拉取，另外每 24 小时无条件整包兜底一次。</div>
     <div class="field"><label>服务器地址</label><input id="sy-url" placeholder="${attr(SYNC_DEFAULT_URL)}" value="${attr(c.url||"")}"/></div>
     <div class="field"><label>账号</label><input id="sy-account" placeholder="坚果云登录邮箱" value="${attr(c.account||"")}"/></div>
     <div class="field"><label>应用密码</label><input id="sy-pass" type="password" placeholder="留空 = 沿用已保存的密码"/></div>
     <div class="gmhint" id="sync-state">${esc(syncStateText())}</div>
+    <div class="gmhint" id="sync-fail" style="color:var(--danger)${syncFailText()?"":";display:none"}">${esc(syncFailText())}</div>
     <div class="modal-actions"><button class="link-quiet" id="sy-forget">清除密码</button><div class="spacer"></div>
       <button class="btn ghost" id="sy-cancel">关闭</button>
       <button class="btn ghost" id="sy-now">立即同步</button>
       <button class="btn" id="sy-save">保存并同步</button></div></div>`;
   document.body.appendChild(overlay);
+  syncPaint();  /* 打开时就显示上次失败原因与时间 */
   const close=()=>overlay.remove();
   const readForm=()=>{
     const url=(overlay.querySelector("#sy-url").value||"").trim()||SYNC_DEFAULT_URL;
@@ -5083,8 +5425,10 @@ buildNav();
 render();
 eyeEnsureTimer();   // 护眼专注的秒表常驻，切到别的板块也在走
 autoDailyBackup();  // 每天首次启动写一份快照（仅 Tauri 环境）
-/* 多端同步：首次进入起每 1 分钟轮询一次；编辑保存另走 8 秒防抖触发，不重复更密 */
+/* 多端同步：启动/窗口聚焦先探针、编辑攒 5 分钟统一上传；平时 12 分钟轮询一次
+   （远端无变化只发 1 字节 Range 探针），每 24 小时无条件整包兜底。 */
 syncStartPoll();
+syncPaint();
 
 /* ---------- 窗口级拖放防护：拦截文件拖入 WebView 触发的页面导航（模块内部元素拖拽不受影响） ---------- */
 ["dragover","drop"].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault()));
