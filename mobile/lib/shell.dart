@@ -59,12 +59,26 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       widget.credentials ?? SecureCredentialStore();
   SyncService? _syncService;
   Timer? _pollTimer;
-  Timer? _autoTimer;
   bool _autoSyncEnabled = false;
   bool _resumed = true;
   int _index = 0;
   TodayNavRequest? _todayRequest;
   int _navSeq = 0;
+
+  /// 编辑后统一上传的窗口：首次编辑起算 5 分钟，窗口内的后续编辑合并成一次 PUT。
+  static const Duration _uploadWindow = Duration(minutes: 5);
+
+  /// 回前台去重：5 分钟内反复亮屏只同步一次。
+  final FocusGate _focusGate = FocusGate(window: const Duration(minutes: 5));
+
+  UploadWindow? _upload;
+
+  /// 首页/侧栏状态点与设置页失败详情用的最近一次同步状态。
+  SyncHealth _syncHealth = SyncHealth.unknown;
+  String _syncHint = '';
+
+  /// 前台轮询间隔：5~10 分钟区间取 8 分钟；远端无变化时只有一次 1 字节 Range 探针。
+  static const Duration _pollInterval = Duration(minutes: 8);
 
   /// 首页日格弹层里选中任务/排期后，切到今日计划并定位到对应日期与记录。
   void _openDay(String iso, DayAction action) {
@@ -94,11 +108,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     widget.themeController.removeListener(_onThemeChanged);
     WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
-    _autoTimer?.cancel();
+    _upload?.cancel();
     super.dispose();
   }
 
-  /// PRD §7.1：启动、回前台、下拉刷新、前台 30 秒轮询、手动「立即同步」。
+  /// PRD §7.1：启动、回前台、下拉刷新、前台轮询、手动「立即同步」。
   Future<void> _initSync() async {
     final LocalStore? store = widget.store;
     if (store == null) return;
@@ -109,7 +123,16 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       store: store,
       deviceId: widget.deviceId,
       readLocal: () => _snapshot,
-      writeLocal: _apply,
+      // 只有同步自己写回时才算「非用户编辑」，这个标记必须只包住写回这一次落盘：
+      // 同步过程中的用户编辑仍然要打脏标记，否则改动会静默消失。
+      writeLocal: (Snapshot next) async {
+        _applyingFromSync = true;
+        try {
+          await _apply(next);
+        } finally {
+          _applyingFromSync = false;
+        }
+      },
       credentials: _credentials,
       transportFactory: (SyncConfig config, String password) => WebDavClient(
         baseUrl: config.url,
@@ -118,39 +141,82 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         folder: config.path,
       ),
     );
-    _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (_resumed) unawaited(_syncNow());
-    });
+    _applySyncState(
+      config.hasFailure ? SyncHealth.failed : SyncHealth.unknown,
+      config.hasFailure ? config.lastFailMessage : '',
+    );
+    _upload = UploadWindow(
+      onFlush: () => _syncNow(),
+      window: _uploadWindow,
+    );
+    _startPoll();
     if (config.isConfigured) {
+      // 启动先走探针：ETag 变了才整包拉；聚焦去重从此刻起算，
+      // 避免刚拉完又被一次 focus 重复拉一遍。
+      _focusGate.arm(DateTime.now());
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_syncNow());
       });
     }
   }
 
+  /// 前台轮询；后台/最小化时停表，回前台再开（避免后台继续打请求）。
+  /// 关掉「自动同步」后不再定时轮询，只保留手动同步与启动时的一次探针。
+  void _startPoll() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    if (!_autoSyncEnabled) return;
+    _pollTimer = Timer.periodic(_pollInterval, (_) {
+      if (_resumed) unawaited(_syncNow());
+    });
+  }
+
+  void _stopPoll() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+  }
+
+  void _applySyncState(SyncHealth health, String hint) {
+    _syncHealth = health;
+    _syncHint = hint;
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _resumed = state == AppLifecycleState.resumed;
-    if (_resumed) unawaited(_syncNow());
+    if (!_resumed) {
+      _stopPoll();
+      return;
+    }
+    if (!_autoSyncEnabled) return; // 关掉自动同步后，只在启动时同步一次
+    _startPoll();
+    // 回前台先探针；5 分钟内反复亮屏不重复请求。
+    if (_focusGate.allow(DateTime.now())) unawaited(_syncNow());
   }
 
   /// 运行中重复触发由 SyncService 合并排队，这里只负责把结果落到界面。
-  Future<SyncResult> _syncNow() async {
+  ///
+  /// [manual] 为用户显式触发（下拉刷新、设置页「立即同步」），不受退避限制。
+  Future<SyncResult> _syncNow({bool manual = false}) async {
     final SyncService? service = _syncService;
     if (service == null) {
       return const SyncResult(SyncStatus.notConfigured, '当前环境不支持同步');
     }
-    final SyncResult result;
-    _applyingFromSync = true;
-    try {
-      result = await service.sync();
-    } finally {
-      _applyingFromSync = false;
-    }
+    // 同步过程中的用户编辑照常打脏标记（见 writeLocal 包装），这里不再整体屏蔽。
+    final SyncResult result = await service.sync(manual: manual);
+    // 本地已经没有待上传改动：这次同步已经把窗口里攒的编辑一起传了，
+    // 不必等窗口到点再补一次整包（同一次编辑只产生一次 PUT）。
+    if (!service.hasPendingLocalChanges) _upload?.cancel();
     if (!mounted) return result;
     if (result.isSuccess) await _reload();
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {
+        _applySyncState(
+          result.isSuccess ? SyncHealth.ok : SyncHealth.failed,
+          result.isSuccess ? '' : result.message,
+        );
+      });
+    }
     return result;
   }
 
@@ -159,17 +225,24 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final LocalStore? store = widget.store;
     if (store == null) return;
     final SyncConfig config = await store.loadSyncConfig();
-    if (mounted) setState(() => _autoSyncEnabled = config.autoSync);
-    if (config.isConfigured) unawaited(_syncNow());
+    if (!mounted) return;
+    setState(() {
+      _autoSyncEnabled = config.autoSync;
+      _applySyncState(
+        config.hasFailure ? SyncHealth.failed : SyncHealth.unknown,
+        config.hasFailure ? config.lastFailMessage : '',
+      );
+    });
+    // 开关变化立刻生效：关掉就不再定时轮询，打开就恢复前台轮询。
+    _startPoll();
+    if (config.isConfigured) unawaited(_syncNow(manual: true));
   }
 
-  /// 数据改动后延迟合并触发，避免连续编辑时反复上传。
+  /// 数据改动后攒进 5 分钟上传窗口：窗口内的连续编辑合并成一次 PUT，
+  /// 到点即触发，不需要等窗口聚焦。
   void _scheduleAutoSync() {
     if (!_autoSyncEnabled || _syncService == null) return;
-    _autoTimer?.cancel();
-    _autoTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted) unawaited(_syncNow());
-    });
+    _upload?.noteEdit();
   }
 
   void _onThemeChanged() {
@@ -302,7 +375,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   /// 下拉刷新：先同步，再读回本地最新数据。
   Future<bool> _refresh() async {
-    await _syncNow();
+    await _syncNow(manual: true);
     return _reload();
   }
 
@@ -313,6 +386,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     setState(() => _snapshot = next);
     final LocalStore? store = widget.store;
     if (store == null) return;
+    // 本机改动要打脏标记：即使探针说「远端没变化」，手动同步/轮询也要把它传上去。
+    if (!_applyingFromSync) _syncService?.markDirty();
     try {
       await store.save(next);
     } on Object catch (error) {
@@ -345,7 +420,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       themeController: widget.themeController,
       onImportRemote: _importRemote,
       credentials: _credentials,
-      onSyncNow: _syncNow,
+      onSyncNow: () => _syncNow(manual: true),
       onConfigSaved: _onConfigSaved,
       onProfileSaved: (LocalProfile profile) =>
           setState(() => _profile = profile),
@@ -367,6 +442,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       HomePage(
         snapshot: _snapshot,
         profile: _profile,
+        syncHealth: _syncHealth,
+        syncHint: _syncHint,
         onOpenSettings: _openSettings,
         onRefresh: _refresh,
         onGoToday: () => setState(() => _index = 1),
@@ -435,6 +512,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                 index: _index,
                 settingsOpen: _settingsOpen,
                 profile: _profile,
+                syncHealth: _syncHealth,
+                syncHint: _syncHint,
                 onSelected: (int value) => setState(() {
                   _index = value;
                   _settingsOpen = false;
@@ -547,6 +626,8 @@ class _TabletSidebar extends StatelessWidget {
     required this.index,
     required this.settingsOpen,
     required this.profile,
+    required this.syncHealth,
+    required this.syncHint,
     required this.onSelected,
     required this.onOpenSettings,
   });
@@ -554,6 +635,8 @@ class _TabletSidebar extends StatelessWidget {
   final int index;
   final bool settingsOpen;
   final LocalProfile profile;
+  final SyncHealth syncHealth;
+  final String syncHint;
   final ValueChanged<int> onSelected;
   final VoidCallback onOpenSettings;
 
@@ -567,14 +650,20 @@ class _TabletSidebar extends StatelessWidget {
         children: <Widget>[
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 18),
-            child: Text(
-              '青序',
-              style: TextStyle(
-                fontSize: 9,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.2,
-                color: QingxuColors.text3,
-              ),
+            child: Row(
+              children: <Widget>[
+                Text(
+                  '青序',
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.2,
+                    color: QingxuColors.text3,
+                  ),
+                ),
+                const Spacer(),
+                SyncDot(health: syncHealth, hint: syncHint, onTap: onOpenSettings),
+              ],
             ),
           ),
           for (int i = 0; i < _navLabels.length; i++)

@@ -152,7 +152,8 @@ class MergeEngine {
       logs: logs,
       stats: stats,
       changedVsLocal: !_sameAsSnapshot(data, tombstones, local),
-      changedVsRemote: !_sameAsSnapshot(data, tombstones, remote),
+      changedVsRemote:
+          !_sameAsSnapshot(data, tombstones, remote, ignoreOrder: true),
     );
   }
 
@@ -388,8 +389,34 @@ class MergeEngine {
   bool _sameAsSnapshot(
     Map<String, List<Map<String, dynamic>>> data,
     List<Map<String, dynamic>> tombstones,
-    Snapshot other,
-  ) {
+    Snapshot other, {
+    bool ignoreOrder = false,
+  }) {
+    if (ignoreOrder) {
+      // 上传只看内容集合：远端把新增记录插在别处时数组顺序不同，
+      // 不代表内容有变化，不能因此回传整包（PRD §7.3「记录级合并」）。
+      if (!_sameUnordered(
+        tombstones,
+        other.tombstones,
+        keyOf: (Map<String, dynamic> t) => tombstoneKey('${t['type']}', '${t['id']}'),
+      )) {
+        return false;
+      }
+      for (final String module in kModules) {
+        final bool same = module == 'goal'
+            ? _sameUnordered(
+                data[module] ?? const <Map<String, dynamic>>[],
+                other.data[module] ?? const <Map<String, dynamic>>[],
+                same: _sameNode,
+              )
+            : _sameUnordered(
+                data[module] ?? const <Map<String, dynamic>>[],
+                other.data[module] ?? const <Map<String, dynamic>>[],
+              );
+        if (!same) return false;
+      }
+      return true;
+    }
     if (!deepEquals(tombstones, other.tombstones)) return false;
     for (final String module in kModules) {
       if (!deepEquals(
@@ -400,6 +427,54 @@ class MergeEngine {
       }
     }
     return true;
+  }
+
+  /// 两份快照内容是否完全一致（含数组顺序）。
+  ///
+  /// 写回前的竞态检查用：合并计算期间用户可能又改了本地，
+  /// 只有这一份比对为 true 才允许把合并结果整体写回。
+  bool sameContent(Snapshot a, Snapshot b) =>
+      _sameAsSnapshot(a.data, a.tombstones, b);
+
+  /// 顺序无关的集合比较：同 id 的记录一一配对后比内容，顺序本身不算差异。
+  bool _sameUnordered(
+    List<Map<String, dynamic>> a,
+    List<Map<String, dynamic>> b, {
+    String Function(Map<String, dynamic> entry)? keyOf,
+    bool Function(Map<String, dynamic> a, Map<String, dynamic> b)? same,
+  }) {
+    if (a.length != b.length) return false;
+    final String Function(Map<String, dynamic>) key = keyOf ?? idOf;
+    final bool Function(Map<String, dynamic>, Map<String, dynamic>) equals =
+        same ?? deepEquals;
+    final Map<String, List<int>> byKey = <String, List<int>>{};
+    for (int i = 0; i < b.length; i++) {
+      (byKey[key(b[i])] ??= <int>[]).add(i);
+    }
+    final Set<int> used = <int>{};
+    for (final Map<String, dynamic> item in a) {
+      final List<int>? candidates = byKey[key(item)];
+      if (candidates == null) return false;
+      int found = -1;
+      for (final int i in candidates) {
+        if (used.contains(i)) continue;
+        if (equals(item, b[i])) {
+          found = i;
+          break;
+        }
+      }
+      if (found < 0) return false;
+      used.add(found);
+    }
+    return true;
+  }
+
+  /// goal 节点比较：自身内容严格相等，子节点顺序无关地递归比较。
+  bool _sameNode(Map<String, dynamic> a, Map<String, dynamic> b) {
+    final Map<String, dynamic> left = Map<String, dynamic>.of(a)..remove('children');
+    final Map<String, dynamic> right = Map<String, dynamic>.of(b)..remove('children');
+    if (!deepEquals(left, right)) return false;
+    return _sameUnordered(_children(a), _children(b), same: _sameNode);
   }
 
   /// goal 按节点 ID 递归合并（PRD §7.3）；删除清单命中节点时整棵子树丢弃。

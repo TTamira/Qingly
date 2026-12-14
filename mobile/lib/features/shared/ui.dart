@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
+import '../../core/sync.dart';
 
 /// 手机 / 平板断点（PRD §3.6）。
 const double kTabletBreakpoint = 600;
@@ -99,6 +100,50 @@ class PageHeader extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 同步状态点：绿=上次成功，红=上次失败（含配额、认证、超时）；[SyncHealth.unknown]
+/// 时不占位。点一下进入设置查看失败原因与时间。
+class SyncDot extends StatelessWidget {
+  const SyncDot({
+    super.key,
+    required this.health,
+    this.hint = '',
+    this.onTap,
+    this.size = 8,
+  });
+
+  final SyncHealth health;
+  final String hint;
+  final VoidCallback? onTap;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    if (health == SyncHealth.unknown) return const SizedBox.shrink();
+    final bool failed = health == SyncHealth.failed;
+    final String tip = hint.isEmpty ? (failed ? '上次同步失败' : '同步正常') : hint;
+    return Tooltip(
+      message: tip,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: failed
+                  ? QingxuColors.palette.danger
+                  : QingxuColors.green3,
+            ),
+          ),
+        ),
       ),
     );
   }

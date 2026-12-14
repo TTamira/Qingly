@@ -876,7 +876,7 @@ class SettingsDrawerState extends State<SettingsDrawer> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          const _Hint('启动、回前台、下拉刷新与前台每 30 秒会自动同步；也可点下方按钮立即同步。'),
+          const _Hint('启动、回前台、下拉刷新与前台每 8 分钟会自动同步；远端无变化时只做一次条件检查，不下载整包。'),
           const SizedBox(height: 12),
           const FieldLabel('WebDAV 配置'),
           _input(_urlCtrl, '服务器地址'),
@@ -901,6 +901,45 @@ class SettingsDrawerState extends State<SettingsDrawer> {
                 : _sync.lastResult,
           ),
           _StatRow(label: '冲突数量', value: '${_sync.lastConflicts} 项'),
+          if (_sync.hasFailure) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(10, 9, 10, 10),
+              decoration: BoxDecoration(
+                color: QingxuColors.palette.danger.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    '同步失败',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: QingxuColors.palette.danger,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    _sync.lastFailMessage,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: QingxuColors.palette.danger,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '失败时间 '
+                    '${_sync.lastFailAt == null ? '未知' : _formatTime(_sync.lastFailAt!)}',
+                    style: TextStyle(fontSize: 11.5, color: QingxuColors.text3),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 11),
           SizedBox(
             height: 42,

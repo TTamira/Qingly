@@ -7,8 +7,10 @@ import '../../core/avatar.dart';
 import '../../core/goal_progress.dart';
 import '../../core/schema.dart';
 import '../../core/store.dart';
+import '../../core/sync.dart';
 import '../../core/tasks.dart';
 import '../../core/today_stats.dart';
+import '../shared/ui.dart';
 import '../today/calendar_view.dart' show DayAction, schedulesOn, showDaySheet;
 
 /// 首页：问候/日期、今日概览、本周日历、今日计划摘要（PRD §3.2 / 原型 homeHTML）。
@@ -23,10 +25,16 @@ class HomePage extends StatefulWidget {
     required this.onRefresh,
     required this.onGoToday,
     required this.onOpenDay,
+    this.syncHealth = SyncHealth.unknown,
+    this.syncHint = '',
   });
 
   final Snapshot snapshot;
   final LocalProfile profile;
+
+  /// 首页顶部的同步状态点：绿=正常，红=上次失败（点一下进设置看详情）。
+  final SyncHealth syncHealth;
+  final String syncHint;
   final VoidCallback onOpenSettings;
   final Future<bool> Function() onRefresh;
   final VoidCallback onGoToday;
@@ -165,6 +173,11 @@ class _HomePageState extends State<HomePage> {
                 ),
               ],
             ),
+          ),
+          SyncDot(
+            health: widget.syncHealth,
+            hint: widget.syncHint,
+            onTap: widget.onOpenSettings,
           ),
         ],
       ),

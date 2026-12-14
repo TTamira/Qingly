@@ -245,8 +245,8 @@ class LocalStore {
 
   /// 同步配置只存本机，不进快照（与 `__owner` / `__slogan` 同级口径）。
   ///
-  /// 应用密码不落盘：本版本不发真实请求，没有保存凭证的必要，
-  /// 密码只在当前设置面板内短暂使用。
+  /// 应用密码不写进 `sync.json`：只存系统安全存储（见 `CredentialStore`），
+  /// 读回配置后由调用方单独取出密码。
   Future<SyncConfig> loadSyncConfig() async {
     final File file = File(
       '${directory.path}${Platform.pathSeparator}$_syncName',
@@ -308,9 +308,10 @@ class BackupInfo {
   final int size;
 }
 
-/// WebDAV 同步配置与模拟状态，只存本机，不进快照。
+/// WebDAV 同步配置与最近一次同步状态，只存本机，不进快照。
 ///
-/// 本版本未接入真实同步，`lastResult` 只记录模拟结果；
+/// 同步会真实请求远端（见 `SyncService` / `WebDavClient`）：`lastResult`
+/// 记录最近一次同步的结果文案，`lastFail*` 记录最近一次失败的原因与时间；
 /// [password] 不参与序列化，避免明文落盘。
 class SyncConfig {
   const SyncConfig({
@@ -322,6 +323,11 @@ class SyncConfig {
     this.lastSyncAt,
     this.lastResult = '',
     this.lastConflicts = 0,
+    this.lastFailAt,
+    this.lastFailMessage = '',
+    this.lastFailStatus = '',
+    this.pendingUpload = false,
+    this.lastFullSyncAt,
   });
 
   factory SyncConfig.fromJson(Map<String, dynamic> json) {
@@ -340,6 +346,19 @@ class SyncConfig {
       lastConflicts: json['lastConflicts'] is num
           ? (json['lastConflicts'] as num).toInt()
           : 0,
+      lastFailAt: json['lastFailAt'] is num
+          ? DateTime.fromMillisecondsSinceEpoch(
+              (json['lastFailAt'] as num).toInt(),
+            )
+          : null,
+      lastFailMessage: text(json['lastFailMessage']),
+      lastFailStatus: text(json['lastFailStatus']),
+      pendingUpload: json['pendingUpload'] == true,
+      lastFullSyncAt: json['lastFullSyncAt'] is num
+          ? DateTime.fromMillisecondsSinceEpoch(
+              (json['lastFullSyncAt'] as num).toInt(),
+            )
+          : null,
     );
   }
 
@@ -354,9 +373,23 @@ class SyncConfig {
   final String lastResult;
   final int lastConflicts;
 
+  /// 最近一次失败的时间、原因与状态；成功后清空（失败必须在界面上可见）。
+  final DateTime? lastFailAt;
+  final String lastFailMessage;
+  final String lastFailStatus;
+
+  /// 本地有尚未上传到远端的改动：探针说「远端没变化」时也要把它传上去。
+  final bool pendingUpload;
+
+  /// 整包兜底的计时起点：首次同步时初始化，之后每 24 小时无条件整包拉一次。
+  final DateTime? lastFullSyncAt;
+
   /// 地址与账号都填了才算配置完成；密码单独放安全存储。
   bool get isConfigured => url.trim().isNotEmpty && user.trim().isNotEmpty;
 
+  bool get hasFailure => lastFailMessage.isNotEmpty;
+
+  /// 只改可编辑字段；同步状态（含上次失败原因）原样保留，避免保存设置时被清空。
   SyncConfig copyWith({
     String? url,
     String? user,
@@ -376,6 +409,11 @@ class SyncConfig {
       lastSyncAt: lastSyncAt ?? this.lastSyncAt,
       lastResult: lastResult ?? this.lastResult,
       lastConflicts: lastConflicts ?? this.lastConflicts,
+      lastFailAt: lastFailAt,
+      lastFailMessage: lastFailMessage,
+      lastFailStatus: lastFailStatus,
+      pendingUpload: pendingUpload,
+      lastFullSyncAt: lastFullSyncAt,
     );
   }
 
@@ -387,7 +425,41 @@ class SyncConfig {
     'lastSyncAt': lastSyncAt?.millisecondsSinceEpoch,
     'lastResult': lastResult,
     'lastConflicts': lastConflicts,
+    'lastFailAt': lastFailAt?.millisecondsSinceEpoch,
+    'lastFailMessage': lastFailMessage,
+    'lastFailStatus': lastFailStatus,
+    'pendingUpload': pendingUpload,
+    'lastFullSyncAt': lastFullSyncAt?.millisecondsSinceEpoch,
   };
+
+  /// 记录一次同步结果：失败时同时留下原因与时间（[failure] 为 null 表示成功，清空失败信息）。
+  ///
+  /// [pendingUpload] / [lastFullSyncAt] 为 null 表示沿用原值。
+  SyncConfig withSyncResult({
+    required DateTime at,
+    required String message,
+    required int conflicts,
+    String? failure,
+    String? failureStatus,
+    bool? pendingUpload,
+    DateTime? lastFullSyncAt,
+  }) {
+    return SyncConfig(
+      url: url,
+      user: user,
+      password: password,
+      path: path,
+      autoSync: autoSync,
+      lastSyncAt: at,
+      lastResult: message,
+      lastConflicts: conflicts,
+      lastFailAt: failure == null ? null : at,
+      lastFailMessage: failure ?? '',
+      lastFailStatus: failure == null ? '' : (failureStatus ?? ''),
+      pendingUpload: pendingUpload ?? this.pendingUpload,
+      lastFullSyncAt: lastFullSyncAt ?? this.lastFullSyncAt,
+    );
+  }
 }
 
 /// 设备本地配置：称呼、问候语与头像，只存本地，不进快照。
