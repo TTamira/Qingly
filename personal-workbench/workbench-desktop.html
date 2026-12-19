@@ -646,7 +646,7 @@
   .ststrip-hist { margin-left:auto; flex:0 0 auto; }
   .ststrip-hist .sthist { margin:0; padding:0; border-top:none; }
 
-  /* 护眼专注（嵌入今日计划右侧栏的紧凑版） */
+  /* 护眼专注（嵌入任务清单右侧栏的紧凑版） */
   .eye-mini .tile-h .r > span { display:none; }
   .eye-mini .eye-time { font-size:38px; }
   .eye-mini .eye-body { gap:10px; padding-top:6px; }
@@ -837,6 +837,35 @@
   .tab:hover { color:var(--text); border-color:var(--accent); }
   .tab.on { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:700; }
   .tab .tnum { opacity:.6; margin-left:5px; font-weight:500; }
+  .tab.tab-none { border-style:dashed; }
+  .tab.tab-none.on { border-style:solid; }
+  .tab.tab-mgr { display:inline-flex; align-items:center; gap:5px; border-style:dashed; color:var(--text-secondary);
+    background:transparent; font-family:inherit; }
+  .tab.tab-mgr:hover { color:var(--text); border-color:var(--accent); border-style:solid; }
+  .tab.tab-mgr svg { color:var(--text-tertiary); }
+  .rec .badge.catb { border:1px solid transparent; }
+
+  /* ---------- 分类管理 ---------- */
+  .set-sec { padding-top:18px; margin-top:18px; border-top:1px solid var(--border); }
+  .set-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:12px; }
+  .set-head b { font-size:14.5px; letter-spacing:-.01em; }
+  .set-head .sh-sub { display:block; font-size:12px; color:var(--text-secondary); margin-top:3px; }
+  .set-tag { flex:0 0 auto; font-size:11px; font-weight:700; color:var(--text-secondary); background:var(--surface-nested);
+    border:1px solid var(--border-input); border-radius:999px; padding:2px 9px; margin-top:1px; }
+  .catmgr { display:flex; flex-direction:column; gap:7px; }
+  .catrow { display:flex; align-items:center; gap:8px; background:var(--surface-nested); border:1px solid var(--border);
+    border-radius:11px; padding:7px 9px; }
+  .catrow .cat-dot { width:10px; height:10px; border-radius:3px; flex:0 0 auto; }
+  .catrow input { flex:1; min-width:0; padding:6px 9px; font-size:13px; background:var(--surface-card); }
+  .catrow .cat-act { width:28px; height:28px; display:grid; place-items:center; border-radius:8px; flex:0 0 auto;
+    border:1px solid var(--border-input); background:var(--surface-card); color:var(--text-secondary); cursor:pointer; font-size:13px; }
+  .catrow .cat-act:hover { color:var(--text); border-color:var(--accent); }
+  .catrow .cat-act:disabled { opacity:.35; cursor:default; }
+  .catrow .cat-del { width:auto; padding:0 10px; font-size:12px; color:var(--danger); }
+  .catrow .cat-del:hover { background:var(--danger-muted); border-color:var(--danger); color:var(--danger); }
+  .cat-add { display:flex; gap:8px; margin-top:10px; }
+  .cat-add input { flex:1; }
+  .cat-add .btn { flex:0 0 auto; padding:9px 15px; font-size:13px; }
 
   /* ---------- 长期计划：+1 / -1 ---------- */
   .step-box { display:flex; flex-direction:column; gap:6px; margin-left:10px; }
@@ -904,11 +933,16 @@
   .gempty { padding:44px 20px; text-align:center; color:var(--text-secondary); background:var(--surface-card); border:1px solid var(--border); border-radius:var(--radius-card); box-shadow:var(--shadow-card); }
   .grow { display:flex; align-items:center; gap:9px; padding:10px 8px; border-radius:11px; transition:background .14s; }
   .grow:hover { background:var(--surface-nested); }
-  /* 节点标题行拖拽：只在同级兄弟之间排序（上/下插入线） */
+  /* 节点标题行拖拽：上 30% / 中 40% / 下 30% 三段，中带停留后放入该节点 */
   .grow[data-grow] { cursor:grab; }
   .grow.dragging { opacity:.35; }
   .grow.drop-before { box-shadow:inset 0 3px 0 var(--accent); }
   .grow.drop-after { box-shadow:inset 0 -3px 0 var(--accent); }
+  .grow.drop-into { background:var(--accent-muted); box-shadow:inset 0 0 0 1.5px var(--accent); }
+  .grow.drop-into.armed { box-shadow:inset 0 0 0 2px var(--accent); }
+  .grow.drop-into::after { content:"放入「" attr(data-dlabel) "」"; flex:0 0 auto; margin-left:2px;
+    font-size:11px; font-weight:800; letter-spacing:.02em; color:var(--accent); background:var(--surface-card);
+    border:1px solid var(--accent); border-radius:999px; padding:2px 8px; white-space:nowrap; }
   .grow.drop-forbid { outline:2px dashed var(--danger); outline-offset:-2px; }
   /* 执行任务行：同样只支持同一条目标下的排序 */
   .gtask[draggable] { cursor:grab; }
@@ -938,6 +972,8 @@
   .grow .gacts button:hover { background:var(--surface-card); color:var(--accent); }
   .grow .gacts button.gdel:hover { background:var(--danger-muted); color:var(--danger); }
   .gsub { padding:0 8px 9px 38px; font-size:12px; color:var(--text-secondary); }
+  /* 折叠只隐藏子层级：节点始终在 DOM 里，拖拽就地展开时不会被销毁 */
+  .gkids-collapsed { display:none; }
   .gtask { display:flex; align-items:center; gap:9px; padding:6px 8px; border-radius:10px; }
   .gtask:first-child { margin-top:2px; }
   .gtask .chk { flex:0 0 auto; width:19px; height:19px; border-radius:6px; border:1.6px solid var(--border-input);
@@ -1166,7 +1202,7 @@
    CONFIG — 唯一需要定制的地方（与手机版结构一致）。
    modules 里每个模块 = 一个功能页；type 决定它长什么样、记什么字段。
    支持的 type：
-     todo     今日计划/待办（勾选 + 优先级 + 分类）
+     todo     任务清单/待办（勾选 + 优先级 + 分类）
      progress 长期计划（进度条：当前/目标 + 一键 +1）
      note     内容记录（标题 + 正文 + 标签）
      reader   本地资料（导入 txt、按章拆分、记住阅读位置）
@@ -1190,9 +1226,9 @@ const CONFIG = {
     "复盘一下，为下一周留点方向。",               // 周日
   ],
 
-  // 今日概览环形：只统计「今日计划」+「长期计划」两项（其他模块不进首页统计）
+  // 今日概览环形：只统计「任务清单」+「长期计划」两项（其他模块不进首页统计）
   overview: [
-    { key:"todo", label:"今日计划", icon:"list", color:"var(--accent)",
+    { key:"todo", label:"任务清单", icon:"list", color:"var(--accent)",
       calc: d => { const it=(d.todo||[]).filter(x=>inPlan(x)&&todoApplies(x,today())); const done=it.filter(todoDone).length; return { value: it.length?Math.round(done/it.length*100):0, sub:`${done}/${it.length} 项` }; } },
     { key:"goal", label:"目标拆解", icon:"target", color:"var(--module-2)", calc: d => goalAvg(d.goal) },
   ],
@@ -1208,12 +1244,10 @@ const CONFIG = {
 
   // ============ 模块定义 ============
   modules: [
-    { key:"todo", name:"今日计划", icon:"list", tint:"#efeee8", color:"var(--accent)", type:"todo",
-      desc:"任务清单 · 三级优先级 · 按分类归档",
+    { key:"todo", name:"任务清单", icon:"list", tint:"#efeee8", color:"var(--accent)", type:"todo",
+      desc:"三级优先级 · 按分类归档 · 勾选即完成",
       priorities:[ {key:"P0",label:"重要",color:"#f6ece9",text:"#c25d4f"}, {key:"P1",label:"一般",color:"#f6efe6",text:"#bd8a4e"}, {key:"P2",label:"随手",color:"#eef2ec",text:"#6f8f6a"} ],
-      groups:["工作","生活","学习","其他"],
-      fields:[ { key:"group", label:"分类", type:"select", options:["工作","生活","学习","其他"] },
-               { key:"goalId", label:"所属目标", type:"goalref" } ],
+      fields:[ { key:"goalId", label:"所属目标", type:"goalref" } ],
       seed:[ {id:11,title:"整理今日工作纪要",priority:"P0",group:"工作",done:false,note:"下班前发出去"},
              {id:12,title:"看 30 分钟英语",priority:"P1",group:"学习",done:false,note:""},
              {id:13,title:"预约周末体检",priority:"P2",group:"生活",done:true,note:""} ] },
@@ -1235,7 +1269,7 @@ const CONFIG = {
         { id:1021, lv:"direction", title:"🏠 独立生活", stage:"安顿好日常", week:"理顺作息与家务", children:[] },
       ] },
 
-    { key:"review", name:"工作复盘", icon:"chart", tint:"#f1eef4", color:"var(--module-5)", type:"note",
+    { key:"review", name:"复盘空间", icon:"chart", tint:"#f1eef4", color:"var(--module-5)", type:"note",
       desc:"做了什么 · 卡在哪 · 下次怎么改",
       moods:["完成","问题","改进","收获"],
       seed:[ {id:31,title:"本周复盘",content:"主流程用例补完了，卡在测试环境不稳定。下次先把环境、数据准备好再开跑。",mood:"改进",date:isoToday()} ] },
@@ -1334,11 +1368,11 @@ function todoDone(t){ return isRepeat(t)?repDone(t,today()):!!t.done; }
 function todoToggle(t){ if(isRepeat(t)){ repToggle(t,today()); return; }
   t.done=!t.done; if(t.done&&!t.date) t.date=today(); }
 function todoApplies(t,iso){ return !isRepeat(t)||repActive(t,iso||today()); }
-/* 是否已安排进今日计划：sched 缺省（旧数据）视为已安排；
-   目标树拆出的「执行任务」默认 sched=false，只属于目标树，主动「安排」后才进今日计划。
+/* 是否已安排进任务清单：sched 缺省（旧数据）视为已安排；
+   目标树拆出的「执行任务」默认 sched=false，只属于目标树，主动「安排」后才进任务清单。
    sched 只影响展示与每日安排，不影响任务归属与目标进度（nodePct 不看它）。 */
 function inPlan(t){ return !!t && t.sched!==false; }
-/* 今日计划展示顺序：已完成的沉底，未完成的保持原有先后；只影响渲染，不改存储顺序与统计 */
+/* 任务清单展示顺序：已完成的沉底，未完成的保持原有先后；只影响渲染，不改存储顺序与统计 */
 function todoOrder(list){ return list.filter(x=>!todoDone(x)).concat(list.filter(x=>todoDone(x))); }
 function weekDates(){ const d=new Date(today()+"T00:00:00"); d.setDate(d.getDate()-((d.getDay()+6)%7));
   const out=[]; for(let i=0;i<7;i++){ const c=new Date(d); c.setDate(d.getDate()+i); out.push(isoOf(c)); } return out; }
@@ -1357,10 +1391,8 @@ function avgProgress(list){
 const modOf = k => CONFIG.modules.find(m=>m.key===k);
 const $ = s => document.querySelector(s);
 
-/* 排期分组 → 主题模块色（用 CSS 变量，随主题自动适配；
-   色相差异够大，浅底区分弱时靠格子顶部实色条兜底） */
-const GRP_COLOR = { "工作":"var(--module-2)","生活":"var(--module-1)","学习":"var(--module-3)","其他":"var(--module-4)" };
-const GRP_ORDER = ["工作","生活","学习","其他"];
+/* 排期 / 任务的分类色与顺序：由分类配置动态生成（见下方 catColorOf / cats），
+   不再维护写死的分组表，新增、改名、排序、删除后日历、日面板、编辑器、卡片同步生效 */
 /* 排期时间段：把 {from,to} 展开成每一天的 ISO 日期列表（兼容旧的单日 date 字段；范围超长时截断保护） */
 function schedDates(x){
   const f=String(x.from||x.date||"").slice(0,10);
@@ -1529,6 +1561,161 @@ const store = {
 
 let data = store.load();
 
+/* ---------- 分类配置（任务清单 / 复盘空间 / 排期共用一套） ----------
+   分类放在顶层 __cats，每一项：{ gid, name, order, color, scope, deletedAt, updatedAt }
+   - gid 稳定，记录侧用 gid 关联；记录里老的 group 名称字段保留，不改历史记录
+   - scope 决定分类显示在哪几个模块（todo / review），老数据没有就两边都显示
+   - deletedAt 是软删标记（同时作为删除墓碑参与同步），两边都不再引用后不再出现在页签里
+   - 记录的分类为空、非法或指向已删除分类时，一律落到虚拟的「未分类」，不写库
+   - 不升 SCHEMA_VERSION：首次加载没有 __cats 就按内置四类生成，并给老记录补 gid */
+const CAT_UNCLASSIFIED = "";
+const CAT_MAX = 12;
+const CAT_NAME_MAX = 8;
+const CAT_RESERVED = ["全部","未分类"];
+const CAT_SCOPES = ["todo","review"];
+const CAT_COLOR_CYCLE = ["var(--module-2)","var(--module-1)","var(--module-3)","var(--module-4)","var(--module-5)","var(--accent)"];
+function catSeed(){
+  return [
+    { gid:"c_work",  name:"工作", scope:["todo","review"] },
+    { gid:"c_life",  name:"生活", scope:["todo","review"] },
+    { gid:"c_study", name:"学习", scope:["todo","review"] },
+    { gid:"c_fun",   name:"娱乐", scope:["todo","review"] },
+  ];
+}
+function catStamp(){ return new Date().toISOString(); }
+function catSeedRows(){
+  const at=catStamp();
+  return catSeed().map((c,i)=>({ gid:c.gid, name:c.name, order:i, scope:c.scope.slice(),
+    color:CAT_COLOR_CYCLE[i%CAT_COLOR_CYCLE.length], deletedAt:null, updatedAt:at }));
+}
+/* 就地规范化：保留数组与对象引用，页面、管理等入口始终读同一份 data.__cats */
+function ensureCats(){
+  let dirty=false;
+  if(!Array.isArray(data.__cats) || !data.__cats.length){ data.__cats=catSeedRows(); dirty=true; }
+  const keep=[], seen={};
+  data.__cats.forEach(c=>{
+    if(!c || typeof c!=="object" || typeof c.gid!=="string" || typeof c.name!=="string"){ dirty=true; return; }
+    const nm=String(c.name).trim().slice(0,CAT_NAME_MAX);
+    if(!nm || seen[c.gid]){ dirty=true; return; }
+    seen[c.gid]=1;
+    if(c.name!==nm){ c.name=nm; dirty=true; }
+    if(typeof c.order!=="number" || !isFinite(c.order)){ c.order=keep.length; dirty=true; }
+    if(!c.hasOwnProperty("deletedAt")){ c.deletedAt=null; dirty=true; }
+    if(Array.isArray(c.scope)){
+      const sc=c.scope.filter(s=>CAT_SCOPES.includes(s)).filter((s,i,a)=>a.indexOf(s)===i);
+      if(sc.length!==c.scope.length) dirty=true;
+      c.scope=sc;
+    } else { c.scope=CAT_SCOPES.slice(); dirty=true; }   // 老数据：两个模块都显示
+    /* scope 清空 = 两边都不再引用 → 定义作废，打软删标记（同步侧当墓碑，避免被另一端合并回来） */
+    if(!c.scope.length && !c.deletedAt){ c.deletedAt=catStamp(); c.updatedAt=c.deletedAt; dirty=true; }
+    keep.push(c);
+  });
+  if(!keep.length){ keep.push(...catSeedRows()); dirty=true; }
+  data.__cats=keep;
+  keep.filter(c=>!c.deletedAt).sort((a,b)=>(+a.order||0)-(+b.order||0)).forEach((c,i)=>{
+    if(!c.color){ c.color=CAT_COLOR_CYCLE[i%CAT_COLOR_CYCLE.length]; dirty=true; }
+  });
+  return dirty;
+}
+function cats(){ ensureCats(); return data.__cats.filter(c=>c&&!c.deletedAt).sort((a,b)=>(+a.order||0)-(+b.order||0)); }
+function catById(gid){ if(!gid) return null; return cats().find(c=>c.gid===gid) || null; }
+function catIndex(gid){ return cats().findIndex(c=>c.gid===gid); }
+function catName(gid){ const c=catById(gid); return c?c.name:"未分类"; }
+function catNameOf(rec){ return catName(catGidOf(rec)); }
+function catGidOf(rec){ return (rec && catById(rec.gid)) ? rec.gid : CAT_UNCLASSIFIED; }
+function catColorOf(gid){
+  const c=catById(gid);
+  if(!c) return "var(--text-tertiary)";
+  return c.color || CAT_COLOR_CYCLE[Math.max(0,catIndex(gid))%CAT_COLOR_CYCLE.length];
+}
+/* 分类作用模块：页签、编辑器、分类管理、删除弹窗统一按 scope 取 */
+function catScopeName(scope){ return scope==="review" ? "复盘空间" : "任务清单"; }
+function catScopeKeyOf(m){ return m.type==="todo" ? "todo" : (m.key==="review" ? "review" : null); }
+function catHasScope(c,scope){ return !!c && Array.isArray(c.scope) && c.scope.includes(scope); }
+function catsOf(scope){ return scope ? cats().filter(c=>catHasScope(c,scope)) : cats(); }
+/* 当前模块里实际可见的记录：任务清单只算已安排（inPlan）的，页签角标与删除弹窗共用这一口径 */
+function catScopeRecords(scope){ return scope==="review" ? (data.review||[]) : (data.todo||[]).filter(inPlan); }
+function catScopeCount(scope,gid){ return catScopeRecords(scope).filter(x=>catGidOf(x)===gid).length; }
+/* 颜色跟着顺序走：增删、排序后按位置重新配色（颜色变了才更新时间戳，避免无意义同步） */
+function catRecolor(){
+  cats().forEach((c,i)=>{
+    const col=CAT_COLOR_CYCLE[i%CAT_COLOR_CYCLE.length];
+    if(c.color!==col){ c.color=col; c.updatedAt=catStamp(); }
+  });
+}
+function catNewGid(){
+  let gid;
+  do{ gid="c_"+Date.now().toString(36)+Math.random().toString(36).slice(2,5); }while(catById(gid));
+  return gid;
+}
+/* 名称格式校验（重名规则跟模块有关，分别在各入口判断） */
+function catNameCheck(raw){
+  const nm=String(raw||"").trim().slice(0,CAT_NAME_MAX);
+  if(!nm) return { err:"分类名不能为空" };
+  if(CAT_RESERVED.includes(nm)) return { err:"「全部」「未分类」是保留名称" };
+  return { name:nm };
+}
+/* 改名作用于全局定义：两个模块同步，所以按全局判重 */
+function catRename(gid,raw){
+  const c=catById(gid); if(!c) return { err:"分类不存在" };
+  const v=catNameCheck(raw); if(v.err) return v;
+  if(cats().some(x=>x.gid!==gid && x.name===v.name)) return { err:"已经有同名分类了" };
+  if(c.name===v.name) return { name:v.name, same:true };
+  c.name=v.name; c.updatedAt=catStamp();
+  return { name:v.name };
+}
+/* 排序作用于全局定义：在当前模块可见列表里上下移动，落到全局顺序后两边同步 */
+function catMove(gid,dir,scope){
+  const vis=catsOf(scope);
+  const i=vis.findIndex(c=>c.gid===gid), j=i+(dir<0?-1:1);
+  if(i<0||j<0||j>=vis.length) return false;
+  const all=cats();
+  const a=all.indexOf(vis[i]), b=all.indexOf(vis[j]);
+  if(a<0||b<0) return false;
+  const t=all[a]; all[a]=all[b]; all[b]=t;
+  all.forEach((c,k)=>{ c.order=k; });
+  const at=catStamp(); vis[i].updatedAt=at; vis[j].updatedAt=at;
+  catRecolor();
+  return true;
+}
+/* 删除只摘当前模块的 scope；两边都不再引用时打软删标记（定义作废，同步侧当墓碑） */
+function catDropScope(gid,scope){
+  const c=catById(gid); if(!c) return false;
+  c.scope=(c.scope||CAT_SCOPES.slice()).filter(s=>s!==scope);
+  if(!c.scope.length) c.deletedAt=catStamp();
+  c.updatedAt=catStamp();
+  if((!c.scope.length || scope==="todo") && todoGroup===gid) todoGroup="__all";
+  if((!c.scope.length || scope==="review") && reviewGroup===gid) reviewGroup="__all";
+  return true;
+}
+/* 老数据迁移：原来的中文分类名 → gid；「其他」等非法名 → 未分类（不并入娱乐） */
+function normalizeCatGids(){
+  const byName={}; cats().forEach(c=>{ byName[c.name]=c.gid; });
+  let n=0;
+  const fix=rec=>{
+    if(!rec || typeof rec!=="object") return;
+    if(catById(rec.gid)) return;
+    const gid=byName[String(rec.group||"").trim()] || CAT_UNCLASSIFIED;
+    if(rec.gid!==gid){ rec.gid=gid; n++; }
+  };
+  (data.todo||[]).forEach(fix);
+  (data.review||[]).forEach(fix);
+  (data.schedule||[]).forEach(fix);
+  return n;
+}
+/* 页签指向的分类在当前模块看不到了（本机或同步/导入带来）时，退回「全部」，避免停在空页签 */
+function catPruneTabs(){
+  if(todoGroup!=="__all" && todoGroup!=="__none" && !catHasScope(catById(todoGroup),"todo")) todoGroup="__all";
+  if(reviewGroup!=="__all" && reviewGroup!=="__none" && !catHasScope(catById(reviewGroup),"review")) reviewGroup="__all";
+}
+function catBadgeHTML(rec){
+  const gid=catGidOf(rec), c=catColorOf(gid), nm=catName(gid);
+  return `<span class="badge catb" style="background:color-mix(in srgb, ${c} 14%, var(--surface-card));color:${c}">${esc(nm)}</span>`;
+}
+const _catInitDirty=ensureCats();
+const _catGidFixed=normalizeCatGids();
+if(_catInitDirty||_catGidFixed) store.save();
+
 /* —— 启动时自动执行数据迁移 —— */
 const _migrateResult = store.migrate();
 if(_migrateResult.ok && !_migrateResult.skipped){
@@ -1540,24 +1727,24 @@ if(_migrateResult.ok && !_migrateResult.skipped){
   try{ toast && toast("数据迁移失败，请联系开发者"); }catch(e){}
 }
 
-/* 一次性修复历史遗留的隐形孤儿任务：无 goalId 且 sched===false → 目标树和今日计划都看不到。
-   统一转入今日计划，兑现「删除目标节点不删任务」的承诺；只跑一次，用标记位避免重复处理。 */
+/* 一次性修复历史遗留的隐形孤儿任务：无 goalId 且 sched===false → 目标树和任务清单都看不到。
+   统一转入任务清单，兑现「删除目标节点不删任务」的承诺；只跑一次，用标记位避免重复处理。 */
 (function fixOrphanTasks(){
   if(data.__orphanFixV1) return;
   const orph=(data.todo||[]).filter(t=>!t.goalId && t.sched===false && !isRepeat(t));
   orph.forEach(t=>{ t.sched=true; });
   data.__orphanFixV1=true;
   store.save();
-  if(orph.length) console.log(`孤儿任务修复：${orph.length} 条已转入今日计划`);
+  if(orph.length) console.log(`孤儿任务修复：${orph.length} 条已转入任务清单`);
 })();
 
 /* ---------- 目标拆解（方向 → 总目标 → 阶段目标 → 子目标… → 执行任务） ----------
    目标树不绑定时间周期，层数不固定：任意节点都能继续加子目标，也可以逐步拆解。
    进度自下而上汇总：叶子节点 = 它下面「执行任务」的完成比例；
    其余节点 = 自身任务与直接子目标等权合并。
-   「执行任务」不单独存一份，就是「今日计划」里关联了该节点（任意层级）的任务（goalId）。
-   解耦规则：任务是否进「今日计划」由 sched 决定（sched!==false 才显示在今日计划）；
-   目标树新建的执行任务默认 sched=false，用户主动「安排」后才进今日计划。 */
+   「执行任务」不单独存一份，就是「任务清单」里关联了该节点（任意层级）的任务（goalId）。
+   解耦规则：任务是否进「任务清单」由 sched 决定（sched!==false 才显示在任务清单）；
+   目标树新建的执行任务默认 sched=false，用户主动「安排」后才进任务清单。 */
 const GOAL_LEVELS=[
   { key:"direction", name:"方向",    icon:"compass",  color:"var(--module-2)", tint:"#edf1f5" },
   { key:"goal",      name:"总目标",  icon:"target",   color:"var(--module-5)", tint:"#f1eef4" },
@@ -1674,7 +1861,7 @@ function markLocalChange(){ __localChangePending=true; }
   if(changed){ store.save(); markLocalChange(); }
 })();
 
-/* 某个节点下面挂着的「执行任务」= 今日计划数据里关联过来的任务（任意层级都可以挂） */
+/* 某个节点下面挂着的「执行任务」= 任务清单数据里关联过来的任务（任意层级都可以挂） */
 function tasksOf(node){ return (data.todo||[]).filter(x=>String(x.goalId)===String(node.id)); }
 const weekTasks=tasksOf;
 /* 空节点：已归档算空；手动/完成状态模式即使没任务也算有内容；否则看任务与子目标（有任务就算内容，循环打卡也算） */
@@ -1886,29 +2073,75 @@ function goalRelabel(node,depth){
   node.lv=GOAL_LEVELS[Math.min(depth,GOAL_LEVELS.length-1)].key;
   (node.children||[]).forEach(k=>goalRelabel(k,depth+1));
 }
-/* 移动节点（parent 为 null 表示顶层方向），返回撤销快照 */
-function goalMove(node,parent,depth){
-  const snap={ node, oldParent:null, oldIndex:-1, lvs:{}, open:Object.assign({},data.__goalOpen||{}) };
-  const e=goalIndex()[String(node.id)];
-  snap.oldParent=e?e.parentNode:null;
-  const oldArr=snap.oldParent?(snap.oldParent.children||[]):(data.goal||[]);
-  snap.oldIndex=oldArr.indexOf(node);
+/* 统一移动入口：同级排序、拖入成子节点、「调整层级」弹窗三个入口共用。
+   parent 为 null 表示顶层方向；index 是「摘出该节点后」在目标数组里的插入下标。
+   目标为自身 / 自己的子孙 / 已归档节点，或移动后位置没变 → 返回 null。
+   成功返回 { snap, notice }：snap 供撤销，notice 说明旧父 / 新父的进度变化。 */
+function moveGoalNode(node,opt){
+  const ix=goalIndex(), key=String(node&&node.id);
+  if(!node||!ix[key]) return null;
+  const target=(opt&&opt.parent)||null;
+  if(target&&(target.archived||String(target.id)===key)) return null;
+  for(let p=target;p;p=ix[String(p.id)]?ix[String(p.id)].parentNode:null){
+    if(String(p.id)===key) return null;                 // 防环：目标不能是自己的子孙
+  }
+  const oldParent=ix[key].parentNode;
+  const oldArr=oldParent?(oldParent.children||[]):(data.goal||[]);
+  const oldIndex=oldArr.indexOf(node);
+  if(oldIndex<0) return null;
+  const newArr=target?(target.children=target.children||[]):(data.goal=data.goal||[]);
+  const limit=newArr.length;
+  const rawIndex=Number.isFinite(opt&&opt.index)?Math.trunc(opt.index):limit;
+  const insertAt=Math.max(0,Math.min(rawIndex,oldParent===target?Math.max(0,limit-1):limit));
+  if(oldParent===target&&oldIndex===insertAt) return (opt&&opt.allowNoop)?{ snap:null, notice:"位置没有变化" }:null;
+  const snap={ node, oldParent, oldIndex, newParent:target, newIndex:insertAt,
+    lvs:{}, open:Object.assign({},data.__goalOpen||{}),
+    oldAt:oldParent?oldParent.updatedAt:null, newAt:target?target.updatedAt:null,
+    rootAt:+data.__goalOrderAt||0 };
   (function walk(n){ snap.lvs[n.id]=n.lv; (n.children||[]).forEach(walk); })(node);
+  const rootSide=!oldParent||!target;
+  const rootBefore=rootSide?goalAvg(data.goal||[]).value:null;
+  const beforeOld=oldParent?nodePct(oldParent):null;
+  const beforeNew=target?nodePct(target):null;
   goalDetach(node);
-  if(depth===0){ data.goal=data.goal||[]; data.goal.push(node); }
-  else { parent.children=parent.children||[]; parent.children.push(node); }
-  goalRelabel(node,depth);
+  newArr.splice(insertAt,0,node);
+  goalRelabel(node,target?goalDepthOf(target)+1:0);
+  /* 展开新父链与被拖节点，否则移动后看不到它落在哪儿 */
   data.__goalOpen=data.__goalOpen||{};
-  if(parent) goalChainOf(parent.id).forEach(n=>{ data.__goalOpen[n.id]=true; });
+  if(target) goalChainOf(target.id).forEach(n=>{ data.__goalOpen[n.id]=true; });
   data.__goalOpen[node.id]=true;
-  return snap;
+  touchGoalOwners(oldParent,target);
+  persist();
+  const rootAfter=rootSide?goalAvg(data.goal||[]).value:null;
+  const afterOld=oldParent?nodePct(oldParent):null;
+  const afterNew=target?nodePct(target):null;
+  const parts=[]; let down=false;
+  if(oldParent&&beforeOld!==afterOld){
+    parts.push(`「${oldParent.title}」进度 ${beforeOld}% → ${afterOld}%`); down=down||afterOld<beforeOld;
+  }
+  if(target&&target!==oldParent&&beforeNew!==afterNew){
+    parts.push(`「${target.title}」进度 ${beforeNew}% → ${afterNew}%`); down=down||afterNew<beforeNew;
+  }
+  if(rootSide&&rootBefore!==rootAfter){
+    parts.push(`整体进度 ${rootBefore}% → ${rootAfter}%`); down=down||rootAfter<rootBefore;
+  }
+  return { snap, notice: parts.length?parts.join("；")+(down?"（分母变化，不是成果丢失）":""):"" };
+}
+/* 顺序 / 归属变了 = 父节点内容变了：touch 旧父与新父；顶层顺序变了记一次排序时间 */
+function touchGoalOwners(oldParent,newParent){
+  if(oldParent) touchRecord(oldParent);
+  if(newParent&&newParent!==oldParent) touchRecord(newParent);
+  if(!oldParent||!newParent) data.__goalOrderAt=Date.now();
 }
 function goalMoveUndo(snap){
+  if(!snap||!snap.node) return;
   goalDetach(snap.node);
   const arr=snap.oldParent?(snap.oldParent.children=snap.oldParent.children||[]):(data.goal=data.goal||[]);
   arr.splice(Math.max(0,Math.min(snap.oldIndex,arr.length)),0,snap.node);
   (function walk(n){ if(snap.lvs[n.id]!=null) n.lv=snap.lvs[n.id]; (n.children||[]).forEach(walk); })(snap.node);
-  data.__goalOpen=snap.open||{};
+  data.__goalOpen=Object.assign({},snap.open||{});
+  /* 撤销后重新 touch 两侧：否则下次合并会按旧时间戳把位置改回去 */
+  touchGoalOwners(snap.oldParent,snap.newParent);
   persist();
 }
 function goalCount(){
@@ -1946,7 +2179,8 @@ let rdTimer = null;          // 阅读位置防抖保存
 
 let view = "home";
 let searchQ = "";
-let todoGroup = "全部";       // 今日计划的分类页签
+let todoGroup = "__all";      // 任务清单的分类页签（__all / gid / __none）
+let reviewGroup = "__all";    // 复盘空间的分类页签（与任务清单共用同一套）
 let boss = false;            // 老板键（Alt+Q）是否处于伪装态
 let bossPrev = "home";       // 恢复时回到哪个页面
 let clockTimer = null;       // 全局秒级心跳（首页时钟）
@@ -2057,9 +2291,9 @@ function overviewTileHTML(){
     </div></div>`;
 }
 
-/* ---------- 首页进度卡（大环今日计划 + 目标拆解汇总 + 各方向进度条，下方接今日状态细条） ---------- */
+/* ---------- 首页进度卡（大环任务清单 + 目标拆解汇总 + 各方向进度条，下方接今日状态细条） ---------- */
 function progressTileHTML(){
-  // 今日计划大环
+  // 任务清单大环
   const todoList=(data.todo||[]).filter(x=>todoApplies(x,today()));
   const done=todoList.filter(todoDone).length, total=todoList.length;
   const tPct=total?Math.round(done/total*100):0;
@@ -2075,7 +2309,7 @@ function progressTileHTML(){
     <div class="prog-main">
       <div class="prog-bigring" data-open="todo">
         <div class="dial">${ringSVG(tPct,todoColor)}<span class="mid" style="color:${todoColor}">${tPct}%</span></div>
-        <div class="lbl">今日计划</div><div class="sub">${done}/${total} 已完成</div>
+        <div class="lbl">任务清单</div><div class="sub">${done}/${total} 已完成</div>
       </div>
       <div class="prog-goal">
         <div class="pg-tt">🎯 目标拆解</div>
@@ -2380,8 +2614,8 @@ function calendarTileHTML(){
     if(scheds.length){
       const seen={};
       scheds.slice(0,1).forEach(x=>{
-        const g=x.group||"其他"; seen[g]=(seen[g]||0)+1;
-        const base=GRP_COLOR[g]||"var(--module-2)";
+        const g=catGidOf(x); seen[g]=(seen[g]||0)+1;
+        const base=catColorOf(g);
         const pct=[88,68,48][(seen[g]-1)%3];
         chips+=`<div class="csch"><i class="csch-bar" style="background:color-mix(in srgb, ${base} ${pct}%, var(--surface-card))"></i><span class="csch-t">${esc(stripN(x.title)||x.title)}</span></div>`;
       });
@@ -2475,11 +2709,11 @@ function openDayPopover(iso){
     // 排期：名称 + 分类 + 起止范围，点行直接改，不再跳转到模块页
     if(m.type==="schedule"){
       const rows=items.map(x=>{
-        const col=GRP_COLOR[x.group]||"var(--module-2)";
+        const col=catColorOf(catGidOf(x));
         return `<div class="dpop-row js-dpop-row" data-mkey="${m.key}" data-id="${x.id}">
           <div class="dpop-row-t">${esc(x.title||"(未命名)")}</div>
           ${schRangeText(x)!==String(x.from||x.date||"").slice(0,10)?`<span class="dpop-rng dim" style="margin-left:6px;font-size:10.5px">${esc(schRangeText(x))}</span>`:""}
-          <span class="dpop-pri" style="background:color-mix(in srgb, ${col} 18%, transparent);color:${col}">${esc(x.group||"其他")}</span>
+          <span class="dpop-pri" style="background:color-mix(in srgb, ${col} 18%, transparent);color:${col}">${esc(catName(catGidOf(x)))}</span>
         </div>`;
       }).join("");
       return `<div class="dpop-group">
@@ -2602,16 +2836,16 @@ function buildWeeklyDigest(){
   L.push("要求：只分析数据里能看到的事实，不要替我安排人生，语气平实，少说空话；某部分数据是空的就说明没记录，不要猜。");
   L.push("");
   L.push(`—— 以下是我 ${r.start}（周一）到 ${r.end}（今天）的数据 ——`);
-  /* 今日计划 */
-  /* 周报是回顾过去一周：已完成任务即使后来被移出今日计划（sched=false）也属于历史成果，
+  /* 任务清单 */
+  /* 周报是回顾过去一周：已完成任务即使后来被移出任务清单（sched=false）也属于历史成果，
      所以这里不过滤 sched；未安排的任务没有完成日期，天然不会进「未完成」段 */
   if(vk.includes("todo")){
     const ts=(data.todo||[]), done=ts.filter(x=>x.done&&inWeek(x.date)), undone=ts.filter(x=>!x.done&&x.date&&x.date<=r.end);
-    L.push(""); L.push(`【今日计划】本周完成 ${done.length} 项`);
-    done.forEach(x=>L.push(`- ✅ ${x.title}（${x.group||"其他"} · ${x.date}）`));
+    L.push(""); L.push(`【任务清单】本周完成 ${done.length} 项`);
+    done.forEach(x=>L.push(`- ✅ ${x.title}（${catNameOf(x)} · ${x.date}）`));
     if(!done.length) L.push("- （本周没有已完成记录）");
     L.push(`【未完成】${undone.length} 项（含之前遗留）`);
-    undone.forEach(x=>L.push(`- ⬜ ${x.title}（${x.group||"其他"} · 计划 ${x.date}）`));
+    undone.forEach(x=>L.push(`- ⬜ ${x.title}（${catNameOf(x)} · 计划 ${x.date}）`));
     if(!undone.length) L.push("- （没有没做的，很干净）");
   }
   /* 目标拆解：方向 → 每个方向下挂了任务的节点（任意层级） */
@@ -2638,10 +2872,10 @@ function buildWeeklyDigest(){
       walk(d,[d.title]);
     });
   }
-  /* 工作复盘 */
+  /* 复盘空间 */
   if(vk.includes("review")){
     const rv=(data.review||[]).filter(x=>inWeek(x.date));
-    L.push(""); L.push(`【工作复盘】本周新增 ${rv.length} 条`);
+    L.push(""); L.push(`【复盘空间】本周新增 ${rv.length} 条`);
     rv.forEach(x=>L.push(`- [${x.mood||"记录"}] ${x.title}${x.content?`：${x.content.slice(0,80)}`:""}`));
     if(!rv.length) L.push("- （本周没写复盘）");
   }
@@ -2759,23 +2993,39 @@ function renderInsight(){
       <div class="pin-b"><div class="pin-t">${m.name}</div><div class="pin-m">${main}</div>
       ${['goal','progress','todo','checkin'].includes(m.type)?`<div class="hero-bar" style="margin-top:9px"><i style="width:${pct}%;background:${m.color}"></i></div>`:''}</div>
       <span class="arw" style="color:var(--text-tertiary)">${icon("chevron",16,2)}</span></div>`; }).join("");
-  $("#screen").innerHTML=`<div class="header"><div><h2>洞察</h2><p>各模块进展一览 · 记录—执行—统计—反馈</p></div><div class="spacer"></div><button class="btn" id="btn-ai-review">${icon("bolt",15)}帮我复盘</button><span class="date-chip">${icon("calendar",14)} ${dateStr()}</span></div>
+  $("#screen").innerHTML=`<div class="header"><div><h2>模块总览</h2><p>各模块进展一览 · 记录—执行—统计—反馈</p></div><div class="spacer"></div><button class="btn" id="btn-ai-review">${icon("bolt",15)}帮我复盘</button><span class="date-chip">${icon("calendar",14)} ${dateStr()}</span></div>
     <div class="sec-title">模块概况</div><div class="pin-list" style="grid-template-columns:repeat(3,1fr)">${cards}</div>`;
   $("#screen").querySelectorAll("[data-open]").forEach(el=>el.onclick=()=>go(el.dataset.open));
   const arb=$("#btn-ai-review"); if(arb) arb.onclick=openAIReview;
 }
 
 /* ---------- MODULE VIEW ---------- */
+/* 分类页签：任务清单与复盘空间共用同一套分类配置 */
+function catTabOf(m){ return m.type==="todo" ? todoGroup : (m.key==="review" ? reviewGroup : "__all"); }
+function setCatTab(m,v){ if(m.type==="todo") todoGroup=v; else if(m.key==="review") reviewGroup=v; }
+function catTabMatch(rec,v){
+  if(v==="__all") return true;
+  const gid=catGidOf(rec);
+  return v==="__none" ? gid===CAT_UNCLASSIFIED : gid===v;
+}
+function catTabsHTML(m,list,cur){
+  if(m.type!=="todo" && m.key!=="review") return "";
+  const scope=catScopeKeyOf(m);
+  const tabs=[{v:"__all",label:"全部",n:list.length}]
+    .concat(catsOf(scope).map(c=>({v:c.gid,label:c.name,n:list.filter(x=>catGidOf(x)===c.gid).length})))
+    .concat([{v:"__none",label:"未分类",n:list.filter(x=>catGidOf(x)===CAT_UNCLASSIFIED).length}]);
+  return `<div class="tabbar">${tabs.map(tb=>`<div class="tab ${tb.v===cur?'on':''}${tb.v==="__none"?" tab-none":""}" data-g="${attr(tb.v)}">${esc(tb.label)}<span class="tnum">${tb.n}</span></div>`).join("")}<button class="tab tab-mgr" id="tab-cat-mgr" title="新增 / 改名 / 排序 / 删除分类">${icon("sliders",13,2)}分类管理</button></div>`;
+}
 function renderModule(key){
   const m=modOf(key);
   if(m.type==="reader") return renderReader();
   if(m.type==="goal") return renderGoal();
   const all=data[key]||[]; let it=all;
-  const plan=(m.type==="todo")?all.filter(inPlan):all;   // 今日计划只显示已安排的任务；未安排的执行任务留在目标树
+  const plan=(m.type==="todo")?all.filter(inPlan):all;   // 任务清单只显示已安排的任务；未安排的执行任务留在目标树
   if(m.type==="todo") it=plan;
   const t=today();
-  const groups=m.groups||[];
-  if(groups.length && todoGroup!=="全部") it=it.filter(x=>(x.group||"")===todoGroup);
+  const curGroup=catTabOf(m);
+  if((m.type==="todo"||m.key==="review") && curGroup!=="__all") it=it.filter(x=>catTabMatch(x,curGroup));
   const q=searchQ.trim().toLowerCase();
   if(q) it=it.filter(x=>(x.title||"").toLowerCase().includes(q)||(x.note||x.content||"").toLowerCase().includes(q));
   if(m.type==="todo") it=todoOrder(it);   // 已完成的沉底
@@ -2806,18 +3056,16 @@ function renderModule(key){
     head=headHero(m, `${all.length}`, `条排期 · 今日 ${todayN} 条`, null);
   }
 
-  // 分类页签（今日计划专用：全部 / 工作 / 生活 / 学习 / 其他）
-  const tabs = groups.length ? `<div class="tabbar">${["全部"].concat(groups).map(g=>{
-      const n = g==="全部" ? plan.length : plan.filter(x=>(x.group||"")===g).length;
-      return `<div class="tab ${g===todoGroup?'on':''}" data-g="${attr(g)}">${esc(g)}<span class="tnum">${n}</span></div>`; }).join("")}</div>` : "";
+  // 分类页签：全部 / 各分类 / 未分类（未分类为虚拟页签，不写库）；末尾是分类管理入口
+  const tabs = catTabsHTML(m, plan, curGroup);
   // 手动清理已完成（不自动清空，什么时候清由你决定）；循环计划不参与清理，避免连打卡历史一起删掉。
-  // 清理分级：临时任务（无 goalId）物理删除；关联目标的执行任务只移出今日计划，目标树里的任务和完成记录保留。
+  // 清理分级：临时任务（无 goalId）物理删除；关联目标的执行任务只移出任务清单，目标树里的任务和完成记录保留。
   const clearTmp = x => !isRepeat(x) && !!x.done && !x.goalId;
   const clearLink = x => !isRepeat(x) && !!x.done && !!x.goalId;
   const clearBtn = (m.type==="todo" && plan.some(x=>clearTmp(x)||clearLink(x))) ? `<button class="btn ghost" id="btn-clear">${icon("trash",15)}清理已完成</button>` : "";
 
   const body = it.length ? it.map(x=>recHTML(m,x)).join("")
-    : `<div class="empty"><span class="e">${icon(m.icon,28)}</span><div>${q||todoGroup!=="全部"?'这个分类下还没有记录':'还没有记录，点右上角「新建」添加第一条吧'}</div></div>`;
+    : `<div class="empty"><span class="e">${icon(m.icon,28)}</span><div>${q||curGroup!=="__all"?'这个分类下还没有记录':'还没有记录，点右上角「新建」添加第一条吧'}</div></div>`;
 
   $("#screen").innerHTML=`<div class="header"><div><h2>${m.name}</h2><p>${m.desc}</p></div><div class="spacer"></div><span class="date-chip">${icon("calendar",14)} ${dateStr()}</span></div>
     <div class="toolbar">
@@ -2838,11 +3086,12 @@ function renderModule(key){
   s.addEventListener("compositionstart",()=>{ composing=true; });
   s.addEventListener("compositionend",()=>{ composing=false; refresh(); });
   s.addEventListener("input",()=>{ if(!composing) refresh(); });
-  $("#screen").querySelectorAll(".tabbar .tab").forEach(el=>el.onclick=()=>{ todoGroup=el.dataset.g; renderModule(key); });
+  $("#screen").querySelectorAll(".tabbar .tab[data-g]").forEach(el=>el.onclick=()=>{ setCatTab(m, el.dataset.g); renderModule(key); });
+  const catMgrBtn=$("#tab-cat-mgr"); if(catMgrBtn) catMgrBtn.onclick=()=>openCategoryManager(catScopeKeyOf(m));
   const cb=$("#btn-clear"); if(cb) cb.onclick=()=>{
     const nT=plan.filter(clearTmp).length, nL=plan.filter(clearLink).length;
     let sub=`会把 ${nT} 条已完成的临时任务删掉，删了找不回来`;
-    if(nL) sub+=`；${nL} 条关联目标的执行任务只移出今日计划，目标树里的任务和完成记录保留`;
+    if(nL) sub+=`；${nL} 条关联目标的执行任务只移出任务清单，目标树里的任务和完成记录保留`;
     askConfirm("清理已完成", sub+"（循环计划不在清理范围内）。", "清理", ()=>{
       data[key]=data[key].filter(x=>!clearTmp(x));
       data[key].forEach(x=>{ if(clearLink(x)) x.sched=false; });
@@ -2851,21 +3100,21 @@ function renderModule(key){
   };
   $("#btn-new").onclick=()=>openEditor(key,null);
   wireModule(key);
-  if(m.type==="todo"){ wireEye(); eyePaint(); }   // 护眼专注嵌在今日计划右侧栏
+  if(m.type==="todo"){ wireEye(); eyePaint(); }   // 护眼专注嵌在任务清单右侧栏
 }
 
 /* 仅刷新受搜索影响的记录列表与计数，不重建搜索框（避免打断中文输入法） */
 function renderModuleResults(key){
   const m=modOf(key); const all=data[key]||[];
-  const groups=m.groups||[];
+  const curGroup=catTabOf(m);
   let it=all;
-  if(m.type==="todo") it=it.filter(inPlan);   // 今日计划只显示已安排的任务
-  if(groups.length && todoGroup!=="全部") it=it.filter(x=>(x.group||"")===todoGroup);
+  if(m.type==="todo") it=it.filter(inPlan);   // 任务清单只显示已安排的任务
+  if((m.type==="todo"||m.key==="review") && curGroup!=="__all") it=it.filter(x=>catTabMatch(x,curGroup));
   const q=searchQ.trim().toLowerCase();
   if(q) it=it.filter(x=>(x.title||"").toLowerCase().includes(q)||(x.note||x.content||"").toLowerCase().includes(q));
   if(m.type==="todo") it=todoOrder(it);   // 已完成的沉底
   const body = it.length ? it.map(x=>recHTML(m,x)).join("")
-    : `<div class="empty"><span class="e">${icon(m.icon,28)}</span><div>${q||todoGroup!=="全部"?'这个分类下还没有记录':'还没有记录，点右上角「新建」添加第一条吧'}</div></div>`;
+    : `<div class="empty"><span class="e">${icon(m.icon,28)}</span><div>${q||curGroup!=="__all"?'这个分类下还没有记录':'还没有记录，点右上角「新建」添加第一条吧'}</div></div>`;
   const grid=document.querySelector(".rec-grid"); if(grid) grid.innerHTML=body;
   const cnt=$("#rec-count"); if(cnt) cnt.textContent=`${it.length} 条`;
   wireModule(key);
@@ -2958,9 +3207,9 @@ function headHero(m, big, label){
 
 function recHTML(m,x){
   const pin=`<button class="pin-btn js-pin ${x.pinned?'on':''}" data-id="${x.id}" title="置顶">${icon("star",15)}</button>`;
-  // 移出与删除分离：关联目标的执行任务在今日计划里只提供「移出今日计划」，不物理删除
+  // 移出与删除分离：关联目标的执行任务在任务清单里只提供「移出任务清单」，不物理删除
   const del=(m.type==="todo"&&x.goalId)
-    ? `<button class="del js-unsched" data-id="${x.id}" title="移出今日计划（任务保留在目标树）">${icon("calendar",15)}</button>`
+    ? `<button class="del js-unsched" data-id="${x.id}" title="移出任务清单（任务保留在目标树）">${icon("calendar",15)}</button>`
     : `<button class="del js-del" data-id="${x.id}" title="删除">${icon("trash",15)}</button>`;
   const acts=`<div class="acts">${pin}${del}</div>`;
   const chkMark=icon("check",13,2.4);
@@ -3007,6 +3256,7 @@ function recHTML(m,x){
       ${isRepeat(x)?`<span class="badge repb" title="循环计划：打卡只记录当天，不计入目标进度">${esc(repText(x))}${st&&st.total?` · 本周 ${st.done}/${st.total}`:''}</span>`:''}
       ${(!gpath&&!isRepeat(x))?`<span class="badge tmpb" title="临时计划：没有关联目标、也不循环，勾选即为完成">临时</span>`:''}
       ${p?`<span class="badge" style="background:${p.color};color:${p.text}"><span class="dot"></span>${p.label}</span>`:''}
+      ${catBadgeHTML(x)}
       ${gpath?`<span class="badge" style="background:var(--surface-nested);color:var(--module-2)" title="所属目标">${icon("compass",12,2.2)}${esc(gpath)}</span>`:''}
       ${x.note?`<span class="rdate" style="margin-left:0;color:var(--text-tertiary)">${esc(x.note).slice(0,40)}</span>`:''}${customBlock}</div></div></div>`; }
   if(m.type==="checkin"){ const on=!!(x.log&&x.log[today()]); const st=streak(x.log);
@@ -3028,10 +3278,10 @@ function recHTML(m,x){
       <span class="badge" style="background:var(--surface-nested);color:var(--text-secondary)">${esc(x.category||'其他')}</span>
       <span class="rdate">${x.date||''}</span>${customBlock}</div>
       <div class="amt ${inc?'inc':'exp'}">${inc?'+':'-'}¥${x.amount}</div></div></div>`; }
-  if(m.type==="schedule"){ const gc=GRP_COLOR[x.group]||"var(--module-2)";
+  if(m.type==="schedule"){ const gc=catColorOf(catGidOf(x));
     return `<div class="rec ${layoutCls}">${acts}<div class="top" style="padding-right:60px">${thumb}<div class="body" data-edit="${x.id}">
       <span class="rname ${x.done?'done':''}">${esc(x.title)}</span>
-      <span class="badge" style="background:${gc};color:var(--on-accent)">${esc(x.group||'其他')}</span>
+      <span class="badge" style="background:${gc};color:var(--on-accent)">${esc(catName(catGidOf(x)))}</span>
       ${x.note?`<span class="rdate" style="margin-left:0;color:var(--text-secondary)">${esc(x.note).slice(0,40)}</span>`:''}
       <span class="rdate">${schRangeText(x)}</span>${customBlock}</div>
       <div class="sch-chk js-chk ${x.done?'on':''}" data-id="${x.id}" title="${x.done?'标记为未完成':'标记为已完成'}" style="color:${gc};border-color:${gc}">${x.done?icon("check",13,2.4):''}</div></div></div>`; }
@@ -3039,6 +3289,7 @@ function recHTML(m,x){
   return `<div class="rec ${layoutCls}">${acts}<div class="top" style="padding-right:60px">${thumb}<div class="body" data-edit="${x.id}">
     <span class="rname">${esc(x.title||'无标题')}</span>
     ${x.mood?`<span class="badge" style="background:var(--accent-muted);color:var(--accent)">${esc(x.mood)}</span>`:''}
+    ${m.key==="review"?catBadgeHTML(x):''}
     ${x.content?`<span class="rdate" style="margin-left:0;color:var(--text-tertiary)">${esc(x.content).slice(0,40)}</span>`:''}
     <span class="rdate">${x.date||''}</span>${customBlock}</div></div></div>`;
 }
@@ -3056,16 +3307,23 @@ function wireModule(key){ const m=modOf(key);
     persist(); });
   $("#screen").querySelectorAll("[data-edit]").forEach(el=>el.onclick=()=>openEditor(key,(data[key]).find(i=>i.id==el.dataset.edit)));
   $("#screen").querySelectorAll(".js-del").forEach(el=>el.onclick=e=>{ e.stopPropagation(); confirmDelete(key, el.dataset.id); });
-  // 移出今日计划：只取消安排（sched=false），不删除任务、不动完成状态
+  // 移出任务清单：只取消安排（sched=false），不删除任务、不动完成状态
   $("#screen").querySelectorAll(".js-unsched").forEach(el=>el.onclick=e=>{ e.stopPropagation();
     const x=(data[key]).find(i=>i.id==el.dataset.id); if(!x) return;
-    x.sched=false; touchRecord(x); persist(); toast("已移出今日计划（任务保留在目标树）"); });
+    x.sched=false; touchRecord(x); persist(); toast("已移出任务清单（任务保留在目标树）"); });
   $("#screen").querySelectorAll(".js-pin").forEach(el=>el.onclick=e=>{ e.stopPropagation(); const x=(data[key]).find(i=>i.id==el.dataset.id); x.pinned=!x.pinned; persist(); });
   // 长期计划：+1 / -1
   $("#screen").querySelectorAll(".js-inc").forEach(el=>el.onclick=e=>{ e.stopPropagation();
     const x=(data[key]).find(i=>i.id==el.dataset.id); if(!x) return; x.current=(+x.current||0)+1; persist(); });
   $("#screen").querySelectorAll(".js-dec").forEach(el=>el.onclick=e=>{ e.stopPropagation();
     const x=(data[key]).find(i=>i.id==el.dataset.id); if(!x) return; x.current=Math.max(0,(+x.current||0)-1); persist(); });
+}
+
+/* 编辑器里的分类选择：与页签共用一套分类配置（含虚拟「未分类」），只列当前模块 scope 内的 */
+function editorCatSegHTML(d, scope){
+  const cur=catGidOf(d);
+  const list=catsOf(scope);
+  return `<div class="field"><label>分类</label><div class="seg" id="f-cat">${list.map(c=>`<div class="opt ${c.gid===cur?'on':''}" data-v="${attr(c.gid)}" style="flex:0 0 auto;min-width:auto">${esc(c.name)}</div>`).join("")}<div class="opt ${cur===CAT_UNCLASSIFIED?'on':''}" data-v="" style="flex:0 0 auto;min-width:auto">未分类</div></div></div>`;
 }
 
 /* ---------- EDITOR MODAL (per type) ---------- */
@@ -3077,6 +3335,7 @@ function openEditor(key,item,opts){
                  {kind:"none",days:[1,2,3,4,5],until:"",paused:false,start:today()};
     fields=`<div class="field"><label>任务</label><input id="f-title" value="${attr(d.title)}" placeholder="要做什么？"/></div>
       <div class="field"><label>优先级</label><div class="seg" id="f-prio">${(m.priorities||[]).map(p=>`<div class="opt ${p.key===d.priority?'on':''}" data-v="${p.key}">${p.label}</div>`).join("")}</div></div>
+      ${editorCatSegHTML(d,"todo")}
       <div class="field"><label>备注</label><textarea id="f-note" placeholder="补充说明">${esc(d.note||'')}</textarea></div>
       <div class="field"><label>循环</label><div class="seg" id="f-rep">
         <div class="opt ${rep.kind==='none'?'on':''}" data-v="none">不循环</div>
@@ -3084,7 +3343,7 @@ function openEditor(key,item,opts){
         <div class="opt ${rep.kind==='weekday'?'on':''}" data-v="weekday">工作日</div>
         <div class="opt ${rep.kind==='custom'?'on':''}" data-v="custom">自定义</div></div></div>
       <div id="f-repwrap"></div>
-      ${(!editing&&d.sched===false)?`<div class="gm">这条任务默认只挂在目标树里，不会进入今日计划；需要执行时在目标树任务行点日历图标「安排到今日计划」。</div>`:''}`;
+      ${(!editing&&d.sched===false)?`<div class="gm">这条任务默认只挂在目标树里，不会进入任务清单；需要执行时在目标树任务行点日历图标「安排到任务清单」。</div>`:''}`;
   } else if(m.type==="checkin"){
     fields=`<div class="field"><label>打卡项</label><input id="f-title" value="${attr(d.title)}" placeholder="例如：喝够 8 杯水"/></div>
       <p class="sub" style="margin:0">保存后可在卡片点击左侧方块打卡；连续天数自动统计，每天从零开始。</p>`;
@@ -3105,11 +3364,12 @@ function openEditor(key,item,opts){
     const from=d.from||d.date||isoToday();
     const to=d.to||from;
     fields=`<div class="field"><label>排期</label><input id="f-title" value="${attr(d.title)}" placeholder="安排什么？"/></div>
-      <div class="field"><label>分类</label><div class="seg" id="f-group">${(m.groups||GRP_ORDER).map(g=>`<div class="opt ${g===d.group?'on':''}" data-v="${attr(g)}" style="flex:0 0 auto;min-width:auto">${esc(g)}</div>`).join("")}</div></div>
+      <div class="field"><label>分类</label><div class="seg" id="f-group">${cats().map(c=>`<div class="opt ${c.gid===catGidOf(d)?'on':''}" data-v="${attr(c.gid)}" style="flex:0 0 auto;min-width:auto">${esc(c.name)}</div>`).join("")}<div class="opt ${catGidOf(d)===CAT_UNCLASSIFIED?'on':''}" data-v="" style="flex:0 0 auto;min-width:auto">未分类</div></div></div>
       <div class="field"><label>开始日期</label><input id="f-from" type="date" value="${from}"/></div>
       <div class="field"><label>结束日期</label><input id="f-to" type="date" value="${to}"/></div>`;
   } else {
     fields=`<div class="field"><label>标题</label><input id="f-title" value="${attr(d.title)}" placeholder="给这条起个名"/></div>
+      ${key==="review"?editorCatSegHTML(d,"review"):''}
       ${(m.moods&&m.moods.length)?`<div class="field"><label>标签 / 心情</label><div class="seg" id="f-mood">${m.moods.map(md=>`<div class="opt ${md===d.mood?'on':''}" data-v="${attr(md)}" style="flex:0 0 auto;min-width:auto">${md}</div>`).join("")}</div></div>`:''}
       <div class="field"><label>内容</label><textarea id="f-content" placeholder="写点什么…">${esc(d.content||'')}</textarea></div>
       <div class="field"><label>日期</label><input id="f-date" type="date" value="${d.date||isoToday()}"/></div>`;
@@ -3151,7 +3411,7 @@ function openEditor(key,item,opts){
     </div></div>`;
   const overlay=document.createElement("div"); overlay.className="overlay";
   overlay.innerHTML=`<div class="modal"><h3>${editing?'编辑':'新建'} · ${m.name}</h3><div class="sub">${m.desc}</div>${fields}
-    <div class="modal-actions">${editing?`<button class="link-danger" id="m-del">${(m.type==="todo"&&d.goalId&&!(opts&&opts.gsrc))?"移出今日计划":"删除"}</button>`:''}<div class="spacer"></div>
+    <div class="modal-actions">${editing?`<button class="link-danger" id="m-del">${(m.type==="todo"&&d.goalId&&!(opts&&opts.gsrc))?"移出任务清单":"删除"}</button>`:''}<div class="spacer"></div>
       <button class="btn ghost" id="m-cancel">取消</button><button class="btn" id="m-save">保存</button></div></div>`;
   document.body.appendChild(overlay);
   const close=()=>overlay.remove();
@@ -3161,7 +3421,7 @@ function openEditor(key,item,opts){
   /* 统一选图组件：值写回隐藏槽 #f-image，保存时照旧读取 */
   const imgHost=overlay.querySelector(".imgpick");
   if(imgHost) mountImagePicker(imgHost, { value:d.image||"" });
-  /* 今日计划：表单里只留只读摘要，点「选择/更换」开独立弹窗；确定后写回隐藏槽，保存链路不变 */
+  /* 任务清单：表单里只留只读摘要，点「选择/更换」开独立弹窗；确定后写回隐藏槽，保存链路不变 */
   if(goalRef){
     const host=overlay.querySelector("#f-cf-"+goalRef.key);
     const slot=host.querySelector(".on"), p=host.querySelector(".gref-path"), btn=host.querySelector("#gref-open-"+goalRef.key);
@@ -3188,7 +3448,7 @@ function openEditor(key,item,opts){
       }
     });
   }
-  /* 今日计划：循环规则（单条记录，打卡写入 doneOn，不生成每日副本） */
+  /* 任务清单：循环规则（单条记录，打卡写入 doneOn，不生成每日副本） */
   if(m.type==="todo"&&rep){
     const repaint=()=>{
       const w=overlay.querySelector("#f-repwrap"); if(!w) return;
@@ -3225,9 +3485,9 @@ function openEditor(key,item,opts){
     repaint();
   }
   if(editing) overlay.querySelector("#m-del").onclick=()=>{ close();
-    // 关联目标的任务从今日计划侧打开时，只移出不删除；真删除走目标树编辑器（gsrc 标记）
+    // 关联目标的任务从任务清单侧打开时，只移出不删除；真删除走目标树编辑器（gsrc 标记）
     if(m.type==="todo"&&d.goalId&&!(opts&&opts.gsrc)){
-      d.sched=false; touchRecord(d); persist(); toast("已移出今日计划（任务保留在目标树）");
+      d.sched=false; touchRecord(d); persist(); toast("已移出任务清单（任务保留在目标树）");
       if(opts&&opts.dpop) openDayPopover(opts.dpop); return; }
     confirmDelete(key,d.id, (opts&&opts.dpop)?()=>openDayPopover(opts.dpop):null); };
   overlay.querySelector("#m-save").onclick=()=>{
@@ -3235,10 +3495,11 @@ function openEditor(key,item,opts){
     const val=id=>{ const el=overlay.querySelector(id); return el?el.value:undefined; };
     const seg=id=>{ const el=overlay.querySelector(id+" .on"); return el?el.dataset.v:undefined; };
     const rawTitle=(val("#f-title")||"").trim();
-    if(m.type==="todo" && !rawTitle){ toast("先写个任务名称"); return; }  // 今日计划不允许空标题
+    if(m.type==="todo" && !rawTitle){ toast("先写个任务名称"); return; }  // 任务清单不允许空标题
     d.title=rawTitle||"未命名";
     if(m.type!=="schedule") d.layout=seg("#f-layout")||'default';
     if(m.type==="todo"){ d.priority=seg("#f-prio")||d.priority; d.note=(val("#f-note")||"").trim();
+      d.gid=seg("#f-cat")||CAT_UNCLASSIFIED;
       const wasRep=isRepeat(d), doneToday=repDone(d,today());
       const rk=seg("#f-rep")||"none";
       if(rk==="none"){
@@ -3256,11 +3517,11 @@ function openEditor(key,item,opts){
     }
     else if(m.type==="progress"){ d.current=Math.max(0,+val("#f-cur")||0); d.target=Math.max(1,+val("#f-tgt")||1); d.unit=(val("#f-unit")||"").trim(); d.note=(val("#f-note")||"").trim(); }
     else if(m.type==="finance"){ d.type=seg("#f-ftype")||"expense"; d.amount=Math.max(0,+val("#f-amt")||0); d.category=seg("#f-cat")||(m.categories&&m.categories[0])||"其他"; d.date=val("#f-date"); }
-    else if(m.type==="schedule"){ d.group=seg("#f-group")||"工作";
+    else if(m.type==="schedule"){ d.gid=seg("#f-group")||CAT_UNCLASSIFIED; d.group=catName(d.gid);
       let f=(val("#f-from")||"").trim()||isoToday(), t=(val("#f-to")||"").trim()||f;
       if(f>t){ const tmp=f; f=t; t=tmp; }   // 起止倒置时自动纠正
       d.from=f; d.to=t; }
-    else if(m.type==="note"){ d.mood=seg("#f-mood")||d.mood||""; d.content=(val("#f-content")||"").trim(); d.date=val("#f-date"); }
+    else if(m.type==="note"){ d.mood=seg("#f-mood")||d.mood||""; d.content=(val("#f-content")||"").trim(); d.date=val("#f-date"); if(key==="review") d.gid=seg("#f-cat")||CAT_UNCLASSIFIED; }
     // save custom fields
     (m.fields||[]).forEach(f=>{
       if(f.type==="select") d[f.key]=seg("#f-cf-"+f.key)||d[f.key]||"";
@@ -3288,16 +3549,22 @@ function openEditor(key,item,opts){
 function newItem(m){ const created=Date.now(), iso=new Date(created).toISOString();
   const base={id:uniqueRecordId(created),space:spaceOf(m),createdAt:iso,updatedAt:iso,version:1,deletedAt:null,
     origin:{deviceId:syncDeviceId(),createdAt:created}}; let item;
-  if(m.type==="todo") item={...base,title:"",priority:(m.priorities&&m.priorities[1]?m.priorities[1].key:"P1"),done:false,note:""};
+  /* 新建时的默认分类：当前页签指向具体分类就用它；「全部」「未分类」下默认当前模块第一个分类 */
+  const tabGid=(tab,scope)=>{
+    if(tab==="__none") return CAT_UNCLASSIFIED;
+    const cur=catById(tab);
+    if(tab && tab!=="__all" && cur && catHasScope(cur,scope)) return tab;
+    const first=catsOf(scope)[0]; return first?first.gid:CAT_UNCLASSIFIED;
+  };
+  if(m.type==="todo") item={...base,title:"",priority:(m.priorities&&m.priorities[1]?m.priorities[1].key:"P1"),done:false,note:"",gid:tabGid(todoGroup,"todo")};
   else if(m.type==="checkin") item={...base,title:"",log:{}};
   else if(m.type==="progress") item={...base,title:"",current:0,target:(m.unit==="页"?100:20),unit:m.unit||"",note:""};
   else if(m.type==="finance") item={...base,title:"",type:"expense",amount:"",category:(m.categories&&m.categories[0])||"其他",date:isoToday()};
-  else if(m.type==="schedule") item={...base,title:"",group:"工作",from:isoToday(),to:isoToday(),note:"",done:false};
+  else if(m.type==="schedule") item={...base,title:"",gid:tabGid("__all"),from:isoToday(),to:isoToday(),note:"",done:false};
+  else if(m.key==="review") item={...base,title:"",content:"",mood:(m.moods&&m.moods[0])||"",date:isoToday(),gid:tabGid(reviewGroup,"review")};
   else item={...base,title:"",content:"",mood:(m.moods&&m.moods[0])||"",date:isoToday()};
   // initialize custom fields
   (m.fields||[]).forEach(f=>{ if(!(f.key in item)) item[f.key]= f.type==="select"?(f.options&&f.options[0]||""):""; });
-  // 今日计划：在某个分类页签下新建时，默认选当前分类；「全部」下默认「工作」
-  if(m.type==="todo" && todoGroup!=="全部") item.group=todoGroup;
   return item;
 }
 
@@ -3314,6 +3581,157 @@ function confirmDelete(key,id,after){ const item=(data[key]||[]).find(i=>i.id==i
     data[key]=data[key].filter(i=>i.id!=id);
     if(gone&&["todo","schedule","review","idea"].includes(key)) addTombstone(key,gone.id);
     persist(); close(); if(after) after(); };
+}
+
+/* ---------- 分类管理（独立面板，不占用设置入口） ---------- */
+/* 复盘空间新增分类且名字全新时：先确认是否也在任务清单显示 */
+function askAddCatScope(name, onPick){
+  const ov=document.createElement("div"); ov.className="overlay";
+  ov.innerHTML=`<div class="modal" style="width:450px"><h3>新增分类「${esc(name)}」</h3>
+    <div class="sub">是否在任务清单中也显示该分类？选「只在复盘空间」的话，任务清单里看不到它。</div>
+    <div class="modal-actions"><button class="btn ghost" id="ac-cancel">取消</button><div class="spacer"></div>
+      <button class="btn ghost" id="ac-review">只在复盘空间</button><button class="btn" id="ac-both">两边都显示</button></div></div>`;
+  document.body.appendChild(ov);
+  const close=()=>ov.remove();
+  ov.onclick=e=>{ if(e.target===ov) close(); };
+  ov.querySelector("#ac-cancel").onclick=close;
+  ov.querySelector("#ac-review").onclick=()=>{ close(); onPick(["review"]); };
+  ov.querySelector("#ac-both").onclick=()=>{ close(); onPick(CAT_SCOPES.slice()); };
+}
+/* 删除只作用于当前模块：确认 = 删当前模块下的记录（写删除标记）+ 摘掉当前模块的 scope；
+   次要按钮 = 只摘 scope，把当前模块的记录移入未分类 */
+function askDeleteCat(gid, scope, after){
+  const c=catById(gid); if(!c) return;
+  const cur=scope==="review"?"review":"todo";
+  const other=cur==="todo"?"review":"todo";
+  const curName=catScopeName(cur), otherName=catScopeName(other);
+  const n=catScopeCount(cur, gid), nOther=catScopeCount(other, gid);
+  const otherUsed=catHasScope(c, other);
+  const overlay=document.createElement("div"); overlay.className="overlay";
+  overlay.innerHTML=`<div class="modal" style="width:470px"><h3>删除分类「${esc(c.name)}」？</h3>
+    <div class="sub">「${esc(c.name)}」在${curName}下有 ${n} 条记录，确认后连同记录一起删除，无法恢复；也可以只删分类、把记录保留为「未分类」。</div>
+    ${otherUsed?`<div class="sub" style="margin-top:-8px">仅影响${curName}，${otherName}里的分类和 ${nOther} 条记录不受影响。</div>`:""}
+    <div class="modal-actions"><button class="btn ghost" id="dc-move">将分类的内容移入未分类</button><div class="spacer"></div>
+      <button class="btn ghost" id="dc-cancel">取消</button><button class="btn danger" id="dc-ok">确认</button></div></div>`;
+  document.body.appendChild(overlay);
+  const close=()=>overlay.remove();
+  overlay.onclick=e=>{ if(e.target===overlay) close(); };
+  overlay.querySelector("#dc-cancel").onclick=close;
+  overlay.querySelector("#dc-ok").onclick=()=>{
+    data[cur]=(data[cur]||[]).filter(x=>{
+      // 只删当前模块里实际可见的记录；任务清单里挂目标但没安排的执行任务不算、也不删
+      if(catGidOf(x)!==gid || (cur==="todo" && !inPlan(x))) return true;
+      addTombstone(cur, x.id);
+      return false;
+    });
+    catDropScope(gid, cur);
+    close(); persist(); if(after) after();
+    toast(`已删除分类「${c.name}」及 ${n} 条记录`);
+  };
+  overlay.querySelector("#dc-move").onclick=()=>{
+    (data[cur]||[]).forEach(x=>{ if(catGidOf(x)===gid && (cur!=="todo" || inPlan(x))) x.gid=CAT_UNCLASSIFIED; });
+    catDropScope(gid, cur);
+    close(); persist(); if(after) after();
+    toast(`已从${curName}移除分类「${c.name}」，${n} 条记录保留为未分类`);
+  };
+}
+function openCategoryManager(scope){
+  scope = scope==="review" ? "review" : "todo";
+  ensureCats();
+  const scopeName=catScopeName(scope), otherName=catScopeName(scope==="review"?"todo":"review");
+  const overlay=document.createElement("div"); overlay.className="overlay";
+  overlay.innerHTML=`<div class="modal settings-modal" style="width:560px"><h3>分类管理 · ${scopeName}</h3>
+    <div class="sub">分类可在任务清单与复盘空间分别显示；改名、排序全局生效，删除只影响当前模块。</div>
+    <div class="set-sec" style="border-top:none;padding-top:0;margin-top:14px">
+      <div class="set-head"><div><b>${scopeName}的分类</b><span class="sh-sub">新增、改名、排序、删除 · 改名不批量改记录</span></div><span class="set-tag" id="cat-count"></span></div>
+      <div class="catmgr" id="catmgr"></div>
+      <div class="cat-add"><input id="cat-new" maxlength="${CAT_NAME_MAX}" placeholder="新分类名称（${CAT_NAME_MAX} 字以内）"/><button class="btn ghost" id="cat-add">新增</button></div>
+      <div class="gm" style="margin-top:8px">${scope==="todo"
+        ?`在此新增的分类会同时在任务清单与复盘空间显示；改名、排序两边同步；删除只从任务清单移除，${otherName}不受影响。`
+        :`在此新增时可选择是否同步到任务清单；改名、排序两边同步；删除只从复盘空间移除，${otherName}不受影响。`}</div>
+    </div>
+    <div class="modal-actions"><div class="spacer"></div><button class="btn ghost" id="set-close">关闭</button></div></div>`;
+  document.body.appendChild(overlay);
+  const $o=sel=>overlay.querySelector(sel);
+  const close=()=>overlay.remove();
+  overlay.onclick=e=>{ if(e.target===overlay) close(); };
+  $o("#set-close").onclick=close;
+
+  /* —— 分类管理：所有读写都落到唯一的 data.__cats，列表只列当前模块 scope 内的分类 —— */
+  const mgr=$o("#catmgr");
+  const paintCats=()=>{
+    const list=catsOf(scope);
+    $o("#cat-count").textContent=`${list.length}/${CAT_MAX}`;
+    mgr.innerHTML=list.map((c,i)=>`<div class="catrow" data-gid="${attr(c.gid)}">
+      <span class="cat-dot" style="background:${catColorOf(c.gid)}"></span>
+      <input class="cat-name" value="${attr(c.name)}" maxlength="${CAT_NAME_MAX}" aria-label="分类名称"/>
+      <button class="cat-act" data-act="up" ${i===0?"disabled":""} title="上移">↑</button>
+      <button class="cat-act" data-act="down" ${i===list.length-1?"disabled":""} title="下移">↓</button>
+      <button class="cat-act cat-del" data-act="del">删除</button>
+    </div>`).join("");
+  };
+  /* 保存 + 重绘页面与面板：persist() 里已含 store.save / render / 同步置脏 */
+  const refresh=()=>{ persist(); paintCats(); };
+  /* 事件委托：面板重绘后按钮依然有效 */
+  mgr.onclick=e=>{
+    const btn=e.target.closest("[data-act]"); if(!btn) return;
+    const row=btn.closest(".catrow"); if(!row) return;
+    const gid=row.dataset.gid;
+    if(btn.dataset.act==="del"){ askDeleteCat(gid, scope, refresh); return; }
+    if(catMove(gid, btn.dataset.act==="up"?-1:1, scope)){ refresh(); toast("分类顺序已更新"); }
+  };
+  mgr.onchange=e=>{
+    const inp=e.target.closest(".cat-name"); if(!inp) return;
+    const row=inp.closest(".catrow"); if(!row) return;
+    const gid=row.dataset.gid, old=catName(gid);
+    const v=catRename(gid, inp.value);
+    if(v.err){ toast(v.err); inp.value=old; return; }
+    if(v.same) return;
+    refresh(); toast("分类名已更新");
+  };
+  mgr.onkeydown=e=>{
+    const inp=e.target.closest(".cat-name"); if(!inp) return;
+    if(e.key==="Enter"){ e.preventDefault(); inp.blur(); }
+    if(e.key==="Escape"){ const row=inp.closest(".catrow"); inp.value=catName(row.dataset.gid); inp.blur(); }
+  };
+  const addCat=()=>{
+    const inp=$o("#cat-new");
+    const v=catNameCheck(inp.value);
+    if(v.err){ toast(v.err); return; }
+    const same=cats().find(c=>c.name===v.name) || null;
+    // 当前模块已经能看到该分类才算重名；只在另一模块使用则按普通新增处理
+    if(same && catHasScope(same, scope)){ toast("已经有这个分类了"); return; }
+    if(catsOf(scope).length>=CAT_MAX){ toast(`最多 ${CAT_MAX} 个分类`); return; }
+    const commit=scopes=>{
+      if(same){
+        // 同名定义已存在：并入当前模块的 scope，任务清单那一侧的范围保持不动
+        const wasTodo=catHasScope(same,"todo");
+        same.scope=Array.from(new Set((same.scope||[]).concat(scopes))).filter(s=>CAT_SCOPES.includes(s));
+        same.updatedAt=catStamp();
+        inp.value=""; refresh();
+        toast(scope==="review" && wasTodo
+          ? "任务清单已有该分类，默认两边同时显示"
+          : (same.scope.includes("todo") ? `已添加分类「${v.name}」` : `已添加分类「${v.name}」，只在复盘空间显示`));
+        return;
+      }
+      const live=cats();
+      const order=live.length?Math.max.apply(null,live.map(c=>+c.order||0))+1:0;
+      const gid=catNewGid();
+      data.__cats.push({ gid, name:v.name, order, scope:scopes.slice(),
+        color:CAT_COLOR_CYCLE[live.length%CAT_COLOR_CYCLE.length], deletedAt:null, updatedAt:catStamp() });
+      inp.value=""; refresh();
+      toast(scopes.includes("todo") ? `已添加分类「${v.name}」` : `已添加分类「${v.name}」，只在复盘空间显示`);
+    };
+    // 任务清单新增 → 默认两边都显示，不弹确认；
+    // 复盘空间新增 → 任务清单已有同名分类就直接并入（两边同时显示），全新名字才二次确认
+    if(scope==="todo") commit(CAT_SCOPES);
+    else if(same && catHasScope(same,"todo")) commit(["review"]);
+    else askAddCatScope(v.name, commit);
+  };
+  $o("#cat-add").onclick=addCat;
+  $o("#cat-new").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); addCat(); } };
+
+  paintCats();
 }
 
 /* ---------- 轻提示 / 通用确认 ---------- */
@@ -3471,6 +3889,8 @@ function applyImport(d){
     else if(!Array.isArray(data[m.key])) data[m.key]=JSON.parse(JSON.stringify(m.seed||[]));
   });
   data.__tombstones=mergeTombstones(oldTomb, Array.isArray(d.__tombstones)?d.__tombstones:[]);
+  /* 分类配置随导入一起落地：老的备份没有 __cats 就按内置四类生成，并给记录补 gid */
+  ensureCats(); normalizeCatGids(); catPruneTabs();
   SYNC_MODULES.forEach(k=>{
     const next=new Set((data[k]||[]).map(r=>String(r&&r.id)));
     (data[k]||[]).forEach(r=>{ if(r&&r.id!=null) dropTombstone(k,String(r.id)); });
@@ -3675,7 +4095,7 @@ function sameSeq(a,b){ return a.length===b.length&&a.every((x,i)=>x===b[i]); }
    2) 只有顺序不同 → 按父节点 updatedAt 裁决；相同则 same-updatedAt 冲突保留本机
    3) 内容不同 → 身份不同判撞号；否则按 updatedAt 取新的一侧
    胜出侧的子顺序优先，另一侧独有的子节点追加到尾部（递归同一规则） */
-function resolveGoalNode(local,remote,dead,stats,conflicts){
+function resolveGoalNode(local,remote,dead,stats,conflicts,ctx){
   const lc=childList(local), rc=childList(remote);
   const sameContent=contentEquals(local,remote,new Set(["children"]));
   const sameOrder=sameSeq(idSeq(lc),idSeq(rc));
@@ -3706,26 +4126,55 @@ function resolveGoalNode(local,remote,dead,stats,conflicts){
     }
   }
   const out=Object.assign({},base);
-  if(winner.length||loser.length) out.children=mergeGoalNodes(winner,loser,dead,stats,conflicts);
+  if(winner.length||loser.length) out.children=mergeGoalNodes(winner,loser,dead,stats,conflicts,
+    ctx?{ owner:ctx.owner, parentId:String(local&&local.id) }:null);
   return out;
 }
-function mergeGoalNodes(local,remote,dead,stats,conflicts){
+function mergeGoalNodes(local,remote,dead,stats,conflicts,ctx){
+  const owner=ctx&&ctx.owner, here=ctx&&ctx.parentId;
   const remoteById=new Map((remote||[]).map(r=>[String(r&&r.id),r]));
   const handled=new Set(), out=[];
   (local||[]).forEach(l=>{
     const id=String(l&&l.id); handled.add(id);
     if(dead.has("goal::"+id)){ stats.tombstoned++; return; }
     const r=remoteById.get(id);
-    if(!r){ out.push(pruneDead(l,dead,stats)); stats.localOnly++; return; }
-    out.push(resolveGoalNode(l,r,dead,stats,conflicts));
+    if(!r){
+      /* 归属父不是这里：另一端已把它移到别的父下，不能当作「本侧独有」留下 */
+      if(owner&&owner.has(id)&&owner.get(id)!==here){ stats.moved++; return; }
+      out.push(pruneDead(l,dead,stats)); stats.localOnly++; return;
+    }
+    out.push(resolveGoalNode(l,r,dead,stats,conflicts,ctx));
   });
   (remote||[]).forEach(r=>{
     const id=String(r&&r.id);
     if(handled.has(id)) return;
     if(dead.has("goal::"+id)){ stats.tombstoned++; return; }
+    if(owner&&owner.has(id)&&owner.get(id)!==here){ stats.moved++; return; }
     out.push(pruneDead(r,dead,stats)); stats.remoteOnly++;
   });
   return out;
+}
+/* 每个 id 在某一侧挂在哪个父下：parentId + 该父的 updatedAt（顶层用 __goalOrderAt） */
+function goalParentMap(roots,rootAt){
+  const m=new Map();
+  const walk=(ns,parentId,parentAt)=>(ns||[]).forEach(n=>{
+    if(!n||typeof n!=="object") return;
+    m.set(String(n.id),{ parentId, at:parentAt });
+    const t=syncMs(n.updatedAt);
+    walk(n.children,String(n.id),t==null?parentAt:t);
+  });
+  walk(roots,"__root__",+rootAt||0);
+  return m;
+}
+/* 归属父裁决：同一 id 在两端挂在不同父下（跨父移动后旧父的远端副本仍有它），
+   比较两侧父节点的更新时间，新的一侧胜出；时间相同按本机，避免一个 id 同时挂两个父 */
+function goalOwnership(local,remote,localAt,remoteAt){
+  const L=goalParentMap(local,localAt), R=goalParentMap(remote,remoteAt), owner=new Map();
+  L.forEach((lv,id)=>{
+    const rv=R.get(id); if(!rv) return;
+    owner.set(id,(rv.at||0)>(lv.at||0)?rv.parentId:lv.parentId);
+  });
+  return owner;
 }
 function pruneDead(node,dead,stats){
   const kids=childList(node), kept=[];
@@ -3747,10 +4196,29 @@ function mergeGoalRoot(local,remote,dead,stats,conflicts,localAt,remoteAt){
       conflicts.push({ module:"goal", id:"__root__", reason:"same-updatedAt", local, remote });
     }
   }
-  return mergeGoalNodes(A,B,dead,stats,conflicts);
+  const ctx={ owner:goalOwnership(local,remote,localAt,remoteAt), parentId:"__root__" };
+  return mergeGoalNodes(A,B,dead,stats,conflicts,ctx);
+}
+/* 分类配置合并：按 gid 配对，各自带 updatedAt 走「后写胜出」；
+   软删（deletedAt）也随内容一起传，删除会被同步到另一端。按 order 排序保证结果稳定。 */
+function mergeCats(local,remote){
+  const map=new Map();
+  const put=(c,preferLocal)=>{
+    if(!c||typeof c!=="object"||typeof c.gid!=="string"||typeof c.name!=="string") return;
+    const cur=map.get(c.gid);
+    if(!cur){ map.set(c.gid,c); return; }
+    if(cmpUpdatedAt(c,cur)>0) map.set(c.gid,c);
+    else if(cmpUpdatedAt(c,cur)===0 && preferLocal) map.set(c.gid,cur);
+  };
+  (local||[]).forEach(c=>put(c,true));
+  (remote||[]).forEach(c=>put(c,false));
+  return Array.from(map.values()).sort((a,b)=>{
+    const x=typeof a.order==="number"?a.order:0, y=typeof b.order==="number"?b.order:0;
+    return x===y ? String(a.gid).localeCompare(String(b.gid)) : x-y;
+  });
 }
 function mergeSnapshots(local,remote){
-  const stats={identical:0,adoptedRemote:0,keptLocal:0,remoteOnly:0,localOnly:0,conflicts:0,tombstoned:0};
+  const stats={identical:0,adoptedRemote:0,keptLocal:0,remoteOnly:0,localOnly:0,moved:0,duplicatesRemoved:0,conflicts:0,tombstoned:0};
   const conflicts=[];
   const tombstones=mergeTombstones(local.__tombstones||[],remote.__tombstones||[]);
   const dead=new Set(tombstones.map(t=>tombKeyOf(t)));
@@ -3761,12 +4229,22 @@ function mergeSnapshots(local,remote){
       ? mergeGoalRoot(L,R,dead,stats,conflicts,+local.__goalOrderAt||0,+remote.__goalOrderAt||0)
       : mergeRecords(m,L,R,dead,stats,conflicts);
   });
+  /* 兜底：无论归属裁决过程如何，合并结果都保证一个 id 只挂一个父 */
+  const seenGoalIds=new Set();
+  const uniqueGoal=ns=>(ns||[]).filter(n=>{
+    if(!n||typeof n!=="object") return false;
+    const id=String(n.id);
+    if(seenGoalIds.has(id)){ stats.duplicatesRemoved++; return false; }
+    seenGoalIds.add(id); return true;
+  }).map(n=>Array.isArray(n.children)?Object.assign({},n,{children:uniqueGoal(n.children)}):n);
+  outData.goal=uniqueGoal(outData.goal);
   return {
     stats, conflicts,
     snapshot:{
       app:"personal-workbench", version:BACKUP_VERSION,
       __tombstones:tombstones,
       __goalOrderAt:Math.max(+local.__goalOrderAt||0,+remote.__goalOrderAt||0),
+      __cats:mergeCats(local.__cats,remote.__cats),
       data:outData
     }
   };
@@ -3805,6 +4283,13 @@ function listSame(a,b,eq,key){
 function snapshotSame(a,b,ignoreOrder){
   if(!a||!b) return false;
   if((+a.__goalOrderAt||0)!==(+b.__goalOrderAt||0)) return false;
+  /* 分类配置：按 gid 配对比语义字段（updatedAt 只用于合并裁决，不参与「是否变化」判断）；
+     数组顺序不算差异，排序体现在每一项的 order 字段里；scope 属于定义内容，随快照比较 */
+  const scKey=v=>Array.isArray(v)?v.slice().sort().join(","):"";
+  const catEq=(x,y)=>!!(x&&y&&x.gid===y.gid&&x.name===y.name&&(+x.order||0)===(+y.order||0)
+    &&(x.color||"")===(y.color||"")&&scKey(x.scope)===scKey(y.scope)&&(x.deletedAt||null)===(y.deletedAt||null));
+  const catKey=c=>String(c&&c.gid);
+  if(!listSame(a.__cats||[],b.__cats||[],catEq,catKey)) return false;
   if(ignoreOrder){
     const tombEq=(x,y)=>!!(x&&y&&x.type===y.type&&deepEqual(x,y));
     const tombKey=t=>String(t&&t.type)+"::"+String(t&&t.id);
@@ -3821,7 +4306,9 @@ function syncSnapshot(){
   const out={
     app:"personal-workbench", version:BACKUP_VERSION, exportedAt:new Date().toISOString(),
     __tombstones:Array.isArray(data.__tombstones)?JSON.parse(JSON.stringify(data.__tombstones)):[],
-    __goalOrderAt:+data.__goalOrderAt||0, data:{}
+    __goalOrderAt:+data.__goalOrderAt||0,
+    __cats:JSON.parse(JSON.stringify(Array.isArray(data.__cats)?data.__cats:[])),
+    data:{}
   };
   SYNC_MODULES.forEach(k=>{ out.data[k]=JSON.parse(JSON.stringify(Array.isArray(data[k])?data[k]:[])); });
   return out;
@@ -4155,6 +4642,8 @@ const qxSync = {
       SYNC_MODULES.forEach(k=>{ data[k]=(snap.data&&snap.data[k])||[]; });
       data.__tombstones=snap.__tombstones||[];
       data.__goalOrderAt=Math.max(+data.__goalOrderAt||0,+snap.__goalOrderAt||0);
+      if(Array.isArray(snap.__cats)) data.__cats=snap.__cats;
+      ensureCats(); normalizeCatGids(); catPruneTabs();
       const ok=store.save();
       /* 合并结果已落到本机：若随后上传失败，脏标记保证下次补传。
          这里不动 5 分钟上传窗口（窗口由同步收尾统一决定），否则窗口被取消后
@@ -4429,7 +4918,7 @@ function tasksBlockHTML(node, indent){
       <div class="chk ${todoDone(t)?'on':''}" data-gtaskchk="${t.id}">${icon("check",12,2.6)}</div>
       <span class="gt-name ${todoDone(t)?'done':''}" data-gtaskopen="${t.id}">${esc(t.title||"未命名")}</span>
       ${isRepeat(t)?`<span class="gt-date">循环</span>`:(t.date?`<span class="gt-date">${esc(t.date)}</span>`:'')}
-      <button class="gt-sched ${inPlan(t)?'on':''}" data-gtasksched="${t.id}" title="${inPlan(t)?'已在今日计划，点击移出':'安排到今日计划'}">${icon("calendar",12,2.2)}</button></div>`).join("");
+      <button class="gt-sched ${inPlan(t)?'on':''}" data-gtasksched="${t.id}" title="${inPlan(t)?'已在任务清单，点击移出':'安排到任务清单'}">${icon("calendar",12,2.2)}</button></div>`).join("");
   return `<div class="gtasks" style="margin-left:${indent}px">${sum}${rows}
       <button class="gtask-add" data-gtaskadd="${node.id}">${icon("plus",13,2.4)}添加执行任务</button></div>`;
 }
@@ -4464,7 +4953,7 @@ function goalNodeHTML(node, depth){
   const dl=node.deadline?`<span class="gdline">${esc(node.deadline)}</span>`:'';
   /* 收起时也标出挂了几项执行任务，避免任务被折在深层看不见 */
   const tNum=tasksOf(node).length;
-  const tnum=(!open&&tNum)?`<span class="gtnum">${tNum} 项任务</span>`:'';
+  const tnum=(!open&&tNum)?`<span class="gtnum" data-gtnum="${node.id}">${tNum} 项任务</span>`:'';
   const pctHTML = mode==="check"
     ? `<span class="gpct wide" style="color:${node.pDone?'var(--module-2)':'var(--text-tertiary)'}">${node.pDone?'已完成':'未完成'}</span>`
     : empty
@@ -4478,12 +4967,13 @@ function goalNodeHTML(node, depth){
     sub=`<div class="gsub">${parts.join("&nbsp;·&nbsp;")||'<span style="color:var(--text-tertiary)">还没写当前阶段 / 近期推进</span>'}</div>`;
   }
   let body="";
-  if(open && hasBody){
+  /* 折叠只用 CSS 隐藏子层级：子节点始终渲染，拖拽中就地展开时被拖元素不会被销毁 */
+  if(hasBody){
     const kidsHTML=kids.map(k=>goalNodeHTML(k,depth+1)).join("");
-    body=`<div class="gkids">${kidsHTML}${tasksBlockHTML(node,pad+50)}</div>`;
+    body=`<div class="gkids ${open?'':'gkids-collapsed'}" data-gkids="${node.id}">${kidsHTML}${tasksBlockHTML(node,pad+50)}</div>`;
   }
   return `<div class="gnode">
-    <div class="grow lv-${lv.key}" draggable="true" data-grow="${node.id}" style="padding-left:${pad}px">
+    <div class="grow lv-${lv.key}" draggable="true" data-grow="${node.id}" data-dlabel="${attr(node.title)}" style="padding-left:${pad}px">
       ${caret}
       <span class="gic" style="background:${lv.tint};color:${lv.color}">${icon(lv.icon,16)}</span>
       <span class="gname">${esc(node.title)}</span>
@@ -4496,6 +4986,132 @@ function goalNodeHTML(node, depth){
       ${dl}${tnum}${goalActs(node)}
     </div>${sub}${body}</div>`;
 }
+/* ---------- 目标树拖拽：每行上 30% / 中 40% / 下 30% 三段 ----------
+   上/下插入线 = 排序；中带停留 520ms = 放入该节点成为子节点。
+   中带没停满就松手，按中带的上半/下半落到插入到前/后，不产生无效操作。
+   折叠节点常驻渲染，中带停留时只切 CSS 类原地展开，拖拽中的 DOM 不会被销毁。 */
+const GOAL_DWELL=520, GOAL_MOVE_TOL=6;
+const goalDrag={src:null,row:null,zone:null,y:null,dwell:0,anchor:null,armed:false,escaped:null};
+function goalDropClearHints(){
+  const sc=$("#screen"); if(!sc) return;
+  sc.querySelectorAll(".drop-before,.drop-after,.drop-into,.drop-forbid,.armed")
+    .forEach(el=>el.classList.remove("drop-before","drop-after","drop-into","drop-forbid","armed"));
+}
+function goalDropTimers(){
+  clearTimeout(goalDrag.dwell); goalDrag.dwell=0;
+  goalDrag.anchor=null; goalDrag.armed=false;
+}
+function goalDropReset(){
+  goalDropTimers();
+  goalDrag.src=null; goalDrag.row=null; goalDrag.zone=null; goalDrag.y=null; goalDrag.escaped=null;
+}
+function goalDropZoneAt(el,y){
+  const r=el.getBoundingClientRect(), p=(y-r.top)/Math.max(1,r.height);
+  return p<0.3?"before":p>0.7?"after":"into";
+}
+/* 中带没停满就松手：按指针在中带的上半/下半落到插入到前/后 */
+function goalDropFallback(el,y){
+  const r=el.getBoundingClientRect();
+  return y<r.top+r.height/2?"before":"after";
+}
+/* 自身 / 自身子孙 / 已归档：整行红色虚线，禁止放下 */
+function goalDropForbidden(dstId){
+  const src=goalDrag.src;
+  if(!src||!dstId||String(src)===String(dstId)) return true;
+  const ix=goalIndex(), d=ix[String(dstId)];
+  if(!d||d.node.archived) return true;
+  for(let p=d.parentNode;p;p=ix[String(p.id)]?ix[String(p.id)].parentNode:null){
+    if(String(p.id)===String(src)) return true;
+  }
+  return false;
+}
+/* 中带停留：折叠节点只切 CSS 类原地展开，不重渲染（重渲染会销毁被拖元素） */
+function goalDropExpand(row){
+  const sc=$("#screen"); if(!sc) return;
+  const box=sc.querySelector(`.gkids[data-gkids="${row.dataset.grow}"]`);
+  if(!box||!box.classList.contains("gkids-collapsed")) return;
+  box.classList.remove("gkids-collapsed");
+  const car=row.querySelector(".gcar"); if(car) car.classList.remove("collapsed");
+  const tn=row.querySelector("[data-gtnum]"); if(tn) tn.remove();   // 已展开就不再挂「N 项任务」
+  data.__goalOpen=data.__goalOpen||{}; data.__goalOpen[row.dataset.grow]=true;
+}
+function goalDropArm(row,x,y){
+  goalDropTimers();
+  goalDrag.anchor={x,y};
+  goalDrag.dwell=setTimeout(()=>{
+    goalDrag.armed=true;
+    if(goalDrag.row===row) row.classList.add("armed");
+    goalDropExpand(row);
+  },GOAL_DWELL);
+}
+function goalDropHover(row,x,y){
+  if(!goalDrag.src) return;
+  if(goalDrag.escaped&&goalDrag.escaped!==row) goalDrag.escaped=null;
+  let zone=goalDropZoneAt(row,y);
+  /* 已经按过 Esc 的这一行：中带退回按上半/下半落到插入线 */
+  if(zone==="into"&&goalDrag.escaped===row) zone=goalDropFallback(row,y);
+  goalDrag.y=y;
+  if(goalDropForbidden(row.dataset.grow)){
+    goalDropTimers(); goalDrag.row=null; goalDrag.zone=null;
+    goalDropClearHints(); row.classList.add("drop-forbid"); return;
+  }
+  if(goalDrag.row===row&&goalDrag.zone===zone){
+    /* 同段内停留：中带盯住指针，位移超过约 6px 就取消这次停留并重新计时 */
+    if(zone==="into"&&goalDrag.anchor&&
+       (Math.abs(x-goalDrag.anchor.x)>GOAL_MOVE_TOL||Math.abs(y-goalDrag.anchor.y)>GOAL_MOVE_TOL)){
+      row.classList.remove("armed"); goalDropArm(row,x,y);
+    }
+    return;
+  }
+  goalDropTimers(); goalDropClearHints();
+  goalDrag.row=row; goalDrag.zone=zone;
+  row.classList.add(zone==="into"?"drop-into":zone==="before"?"drop-before":"drop-after");
+  if(zone==="into") goalDropArm(row,x,y);
+}
+function goalDropLeave(row){
+  if(goalDrag.escaped===row) goalDrag.escaped=null;
+  if(goalDrag.row!==row) return;
+  goalDropTimers(); goalDrag.row=null; goalDrag.zone=null;
+  row.classList.remove("drop-before","drop-after","drop-into","drop-forbid","armed");
+}
+function goalDropCommit(srcId,dstId,zone){
+  if(!srcId||!dstId||String(srcId)===String(dstId)) return;
+  const ix=goalIndex(), de=ix[String(dstId)], se=ix[String(srcId)];
+  if(!de||!se) return;
+  const src=se.node, target=de.node, oldParent=se.parentNode;
+  if(zone==="into"){
+    const res=moveGoalNode(src,{ parent:target, index:(target.children||[]).length });
+    if(!res){ toast("位置没有变化"); return; }
+    toastUndo(`已把「${src.title}」放入「${target.title}」${res.notice?"；"+res.notice:""}`,
+      ()=>goalMoveUndo(res.snap),"已撤销移动");
+    return;
+  }
+  const parent=de.parentNode;
+  const arr=parent?(parent.children||[]):(data.goal||[]);
+  let at=arr.findIndex(n=>String(n.id)===String(dstId));
+  if(at<0) return;
+  if(zone==="after") at++;
+  const oldIdx=arr.indexOf(src);
+  if(oldIdx>=0&&oldIdx<at) at--;                 // 同父排序：摘出后目标下标会前移一位
+  const same=oldParent===parent;
+  const res=moveGoalNode(src,{ parent, index:at });
+  if(!res){ toast("位置没有变化"); return; }
+  const msg=same?`已调整「${src.title}」的顺序`
+    :`已把「${src.title}」移到「${target.title}」${zone==="before"?"之前":"之后"}`;
+  toastUndo(msg+(res.notice?"；"+res.notice:""),()=>goalMoveUndo(res.snap),same?"已撤销排序":"已撤销移动");
+}
+/* Esc 打断中带停留：之后松手按中带的上半/下半落到插入到前/后 */
+document.addEventListener("keydown",e=>{
+  if(e.key!=="Escape"||!goalDrag.src) return;
+  goalDropTimers();
+  const row=goalDrag.row;
+  if(row&&goalDrag.zone==="into"&&goalDrag.y!=null){
+    goalDrag.escaped=row;
+    goalDrag.zone=goalDropFallback(row,goalDrag.y);
+    row.classList.remove("armed","drop-into");
+    row.classList.add(goalDrag.zone==="before"?"drop-before":"drop-after");
+  }
+});
 /* 目标拆解：一棵缩进树，默认展开方向和总目标两层，更深的点箭头展开 */
 function renderGoal(){
   const m=modOf("goal"); const dirs=(data.goal||[]).filter(n=>!n.archived);
@@ -4544,11 +5160,11 @@ function wireGoal(){
     const t=(data.todo||[]).find(x=>x.id==el.dataset.gtaskchk); if(!t) return;
     todoToggle(t); persist(); });
   sc.querySelectorAll("[data-gtaskopen]").forEach(el=>el.onclick=()=>{ const t=(data.todo||[]).find(x=>x.id==el.dataset.gtaskopen); if(t) openEditor("todo",t,{gsrc:true}); });
-  // 安排 / 移出今日计划：只改 sched，不动完成状态，不影响目标进度
+  // 安排 / 移出任务清单：只改 sched，不动完成状态，不影响目标进度
   sc.querySelectorAll("[data-gtasksched]").forEach(el=>el.onclick=e=>{ e.stopPropagation();
     const t=(data.todo||[]).find(x=>x.id==el.dataset.gtasksched); if(!t) return;
-    if(inPlan(t)){ t.sched=false; toast("已移出今日计划"); }
-    else { t.sched=true; toast("已安排到今日计划"); }
+    if(inPlan(t)){ t.sched=false; toast("已移出任务清单"); }
+    else { t.sched=true; toast("已安排到任务清单"); }
     touchRecord(t);
     persist(); });
   sc.querySelectorAll("[data-gtaskadd]").forEach(el=>el.onclick=()=>{ const node=find(el.dataset.gtaskadd); if(node) addTask(node); });
@@ -4562,38 +5178,13 @@ function wireGoal(){
     data.__goalOpen=o; persist();
   };
 
-  // 拖拽只做「同级排序」：拖动时给上/下插入线，松手只调整兄弟顺序并保存；
-  // 拖到非同层位置不生效（跨层级移动仍走「调整层级」弹窗）。
-  let dragDirId=null, dragNodeId=null, dragTaskId=null;
+  // 目标节点拖拽：每行三段——上/下插入线做排序，中带停留后放入该节点成为子节点。
+  // 排序、拖入、「调整层级」弹窗共用 moveGoalNode，撤销快照与进度提示都由它统一给出。
+  let dragTaskId=null;
   const S=String;
-  const clearDragOver=()=>sc.querySelectorAll(".drop-before,.drop-after,.drop-forbid")
-    .forEach(g=>g.classList.remove("drop-before","drop-after","drop-forbid"));
-  // 节点所在的那一层数组：方向走 data.goal，其余走父节点 children
-  const siblingsOf=id=>{ const e=ix[id]; return e&&e.parentNode?(e.parentNode.children||[]):(data.goal||[]); };
-  // 同一层内的重排：只挪数组位置，不动 parent / lv / 任何层级关系
-  const moveSibling=(srcId,dstId,after)=>{
-    const arr=siblingsOf(srcId);
-    if(arr!==siblingsOf(dstId)) return false;
-    const fi=arr.findIndex(n=>S(n.id)===S(srcId)), di=arr.findIndex(n=>S(n.id)===S(dstId));
-    if(fi<0||di<0||fi===di) return false;
-    const [moved]=arr.splice(fi,1);
-    const ti=arr.findIndex(n=>S(n.id)===S(dstId));
-    arr.splice(after?ti+1:ti,0,moved);
-    // 顺序算父节点内容的一部分：同级排序后更新父节点，另一端据此采纳新顺序；
-    // 顶层方向没有父节点，用 __goalOrderAt 记录这次顺序调整的时间
-    const owner=ix[srcId]&&ix[srcId].parentNode;
-    if(owner) touchRecord(owner); else data.__goalOrderAt=Date.now();
-    persist(); return true;
-  };
-  const finishSibling=(id,dstId,after)=>{
-    if(!id||!dstId||S(id)===S(dstId)) return;
-    if(siblingsOf(id)!==siblingsOf(dstId)){ toast("只能在同一层级内调整顺序；跨层级请用「调整层级」"); return; }
-    const src=find(id);
-    if(moveSibling(id,dstId,after)) toast(`已调整「${src?src.title:""}」的顺序`);
-  };
-  // 插入位置提示：按指针在目标行的上半/下半决定上插还是下插
+  // 任务行只做同一条目标下的排序：按指针在行的上半/下半给插入线，中带不参与
   const hintOn=(el,e,allowed)=>{
-    clearDragOver();
+    goalDropClearHints();
     if(!allowed){ el.classList.add("drop-forbid"); e.dataTransfer.dropEffect="none"; return; }
     const r=el.getBoundingClientRect();
     el.classList.add(e.clientY<r.top+r.height/2?"drop-before":"drop-after");
@@ -4602,37 +5193,46 @@ function wireGoal(){
 
   sc.querySelectorAll(".grow[data-grow]").forEach(el=>{
     el.addEventListener("dragstart",e=>{
-      if(e.target.closest("button,input,a,textarea,select")){ e.preventDefault(); return; }
-      dragNodeId=el.dataset.grow; el.classList.add("dragging");
-      e.stopPropagation();                                      // 别同时触发方向卡片排序拖拽
+      if(dragTaskId||e.target.closest("button,input,a,textarea,select")){ e.preventDefault(); return; }
+      goalDropReset(); goalDrag.src=el.dataset.grow;
+      el.classList.add("dragging");
+      e.stopPropagation();
       e.dataTransfer.effectAllowed="move";
-      try{ e.dataTransfer.setData("text/plain", String(dragNodeId)); }catch(err){}
+      try{ e.dataTransfer.setData("text/plain", String(goalDrag.src)); }catch(err){}
     });
-    el.addEventListener("dragend",()=>{ el.classList.remove("dragging"); dragNodeId=null; clearDragOver(); });
+    el.addEventListener("dragend",()=>{ el.classList.remove("dragging"); goalDropReset(); goalDropClearHints(); });
     el.addEventListener("dragover",e=>{
-      if(!dragNodeId||S(el.dataset.grow)===S(dragNodeId)) return;   // 卡片排序拖拽放行给 .gdir 处理
+      if(!goalDrag.src) return;                      // 任务拖拽放行给任务行处理
       e.preventDefault(); e.stopPropagation();
-      hintOn(el,e, siblingsOf(dragNodeId)===siblingsOf(el.dataset.grow));
+      goalDropHover(el,e.clientX,e.clientY);
+      e.dataTransfer.dropEffect=goalDropForbidden(el.dataset.grow)?"none":"move";
     });
-    el.addEventListener("dragleave",e=>{ if(!el.contains(e.relatedTarget)) el.classList.remove("drop-before","drop-after","drop-forbid"); });
+    el.addEventListener("dragleave",e=>{ if(!el.contains(e.relatedTarget)) goalDropLeave(el); });
     el.addEventListener("drop",e=>{
-      if(!dragNodeId) return;                                   // 卡片排序拖拽，放行给 .gdir 处理
+      if(!goalDrag.src) return;                      // 任务拖拽放行给任务行处理
       e.preventDefault(); e.stopPropagation();
-      const id=dragNodeId, after=el.classList.contains("drop-after"); dragNodeId=null;
-      finishSibling(id, el.dataset.grow, after); clearDragOver();
+      const dstId=el.dataset.grow;
+      const zone=goalDropZoneAt(el,e.clientY);
+      // 中带停满 → 放入；没停满就松手 → 按中带上半/下半落到插入到前/后
+      const land=zone==="into"?(goalDrag.armed&&goalDrag.row===el?"into":goalDropFallback(el,e.clientY)):zone;
+      const forbidden=goalDropForbidden(dstId);
+      const srcId=goalDrag.src;
+      goalDropReset(); goalDropClearHints();
+      if(forbidden){ toast("不能放到自身、自己的子目标或已归档的节点上"); return; }
+      goalDropCommit(srcId,dstId,land);
     });
   });
 
-  // 执行任务行：只在同一条目标任务内排序（今日计划的数据顺序随之调整）
+  // 执行任务行：只在同一条目标任务内排序（任务清单的数据顺序随之调整）
   sc.querySelectorAll(".gtask[data-gtask]").forEach(el=>{
     el.addEventListener("dragstart",e=>{
-      if(e.target.closest("button,input,a,textarea,select")){ e.preventDefault(); return; }
+      if(goalDrag.src||e.target.closest("button,input,a,textarea,select")){ e.preventDefault(); return; }
       dragTaskId=el.dataset.gtask; el.classList.add("dragging");
       e.stopPropagation();
       e.dataTransfer.effectAllowed="move";
       try{ e.dataTransfer.setData("text/plain", String(dragTaskId)); }catch(err){}
     });
-    el.addEventListener("dragend",()=>{ el.classList.remove("dragging"); dragTaskId=null; clearDragOver(); });
+    el.addEventListener("dragend",()=>{ el.classList.remove("dragging"); dragTaskId=null; goalDropClearHints(); });
     el.addEventListener("dragover",e=>{
       if(!dragTaskId||S(el.dataset.gtask)===S(dragTaskId)) return;
       e.preventDefault(); e.stopPropagation();
@@ -4645,7 +5245,7 @@ function wireGoal(){
       if(!dragTaskId) return;
       e.preventDefault(); e.stopPropagation();
       const id=dragTaskId, after=el.classList.contains("drop-after"); dragTaskId=null;
-      const dstId=el.dataset.gtask; clearDragOver();
+      const dstId=el.dataset.gtask; goalDropClearHints();
       if(S(id)===S(dstId)) return;
       const arr=data.todo||[];
       const a=arr.find(t=>S(t.id)===S(id)), b=arr.find(t=>S(t.id)===S(dstId));
@@ -4656,29 +5256,34 @@ function wireGoal(){
     });
   });
 
-  // 方向卡片拖拽排序（同样只做同级：方向之间）
+  // 方向卡片：卡片内边距也能拖动方向，落点仍按目标行的三段规则处理
   sc.querySelectorAll(".gdir").forEach(el=>{
+    const dirId=el.dataset.gdir;
+    const row=el.querySelector(`.grow[data-grow="${dirId}"]`);
     el.addEventListener("dragstart",e=>{
-      if(dragNodeId||dragTaskId){ e.preventDefault(); return; }
-      if(e.target.closest("button,input,a,textarea,select")){ e.preventDefault(); return; }
-      dragDirId=el.dataset.gdir; el.classList.add("dragging");
+      if(goalDrag.src||dragTaskId||e.target.closest("button,input,a,textarea,select")){ e.preventDefault(); return; }
+      goalDropReset(); goalDrag.src=dirId; el.classList.add("dragging");
       e.dataTransfer.effectAllowed="move";
-      try{ e.dataTransfer.setData("text/plain", String(el.dataset.gdir)); }catch(err){}
+      try{ e.dataTransfer.setData("text/plain", String(dirId)); }catch(err){}
     });
-    el.addEventListener("dragend",()=>{ el.classList.remove("dragging"); dragDirId=null; clearDragOver(); });
+    el.addEventListener("dragend",()=>{ el.classList.remove("dragging"); goalDropReset(); goalDropClearHints(); });
     el.addEventListener("dragover",e=>{
-      if(dragTaskId) return;                                     // 任务不参与方向排序
-      const id=dragDirId||dragNodeId; if(!id) return;
+      if(!goalDrag.src||!row) return;
       e.preventDefault(); e.stopPropagation();
-      hintOn(el,e, S(el.dataset.gdir)!==S(id) && siblingsOf(id)===siblingsOf(el.dataset.gdir));
+      goalDropHover(row,e.clientX,e.clientY);
+      e.dataTransfer.dropEffect=goalDropForbidden(dirId)?"none":"move";
     });
-    el.addEventListener("dragleave",e=>{ if(!el.contains(e.relatedTarget)) el.classList.remove("drop-before","drop-after","drop-forbid"); });
+    el.addEventListener("dragleave",e=>{ if(!el.contains(e.relatedTarget)&&row) goalDropLeave(row); });
     el.addEventListener("drop",e=>{
-      const id=dragDirId||dragNodeId; if(!id) return;
+      if(!goalDrag.src||!row) return;
       e.preventDefault(); e.stopPropagation();
-      const after=el.classList.contains("drop-after");
-      dragDirId=null; dragNodeId=null;
-      finishSibling(id, el.dataset.gdir, after); clearDragOver();
+      const zone=goalDropZoneAt(row,e.clientY);
+      const land=zone==="into"?(goalDrag.armed&&goalDrag.row===row?"into":goalDropFallback(row,e.clientY)):zone;
+      const forbidden=goalDropForbidden(dirId);
+      const srcId=goalDrag.src;
+      goalDropReset(); goalDropClearHints();
+      if(forbidden){ toast("不能放到自身、自己的子目标或已归档的节点上"); return; }
+      goalDropCommit(srcId,dirId,land);
     });
   });
 }
@@ -4707,12 +5312,12 @@ function goalDelConfirm(node){ if(!node) return;
     } else toast(`已删除目标节点${res.goals>1?`（含 ${res.goals-1} 个子项）`:""}`);
   });
 }
-/* 从任意目标节点「加执行任务」= 新建一条任务并关联过去；默认只属于目标树，不自动进今日计划 */
+/* 从任意目标节点「加执行任务」= 新建一条任务并关联过去；默认只属于目标树，不自动进任务清单 */
 function addTask(week, title){
   const draft=newItem(modOf("todo")); draft.goalId=week.id; draft.sched=false; if(title) draft.title=title;
   openEditor("todo", draft, { isNew:true });
 }
-/* 新建时选的层级标签：子目标只是默认名，可以一直往下拆；执行任务 = 新建任务并关联当前节点（默认不进今日计划） */
+/* 新建时选的层级标签：子目标只是默认名，可以一直往下拆；执行任务 = 新建任务并关联当前节点（默认不进任务清单） */
 const GOAL_PICK=[{k:"goal",n:"总目标"},{k:"stage",n:"阶段目标"},{k:"week",n:"子目标"},{k:"day",n:"执行任务"}];
 /* 进度模式三选一：自动汇总 / 手动 / 完成状态；切换只换算法，历史记录不动 */
 function goalModeHTML(mode,d){
@@ -4749,7 +5354,7 @@ function goalFieldHTML(lvKey,d,node){
   return f;
 }
 function goalTip(lvKey){
-  if(lvKey==="week") return "子目标是阶段目标下面的通用拆解层，可以继续往下加，层数不限；进度默认 = 它下面「执行任务」的完成比例，也可以改成手动或完成状态。执行任务默认不进今日计划，需要时再主动安排。";
+  if(lvKey==="week") return "子目标是阶段目标下面的通用拆解层，可以继续往下加，层数不限；进度默认 = 它下面「执行任务」的完成比例，也可以改成手动或完成状态。执行任务默认不进任务清单，需要时再主动安排。";
   if(lvKey==="direction") return "方向是你长期推进的一条主线，进度默认由下面的目标自动汇总，也可以手动标进度。";
   return "这一层默认由下面的子项自动汇总；还没拆出内容时显示「尚未拆解」，不影响上级进度。";
 }
@@ -4862,7 +5467,7 @@ function openGoalEditor(node, parent){
     overlay.querySelectorAll("#f-glevel .opt").forEach(o=>o.onclick=()=>{
       const k=o.dataset.lv; if(k===lvKey) return;
       const cur=(overlay.querySelector("#f-gtitle")||{}).value||"";
-      if(k==="day"){ close(); addTask(parent, cur.trim()); return; }   // 执行任务直接进任务表单（默认不进今日计划）
+      if(k==="day"){ close(); addTask(parent, cur.trim()); return; }   // 执行任务直接进任务表单（默认不进任务清单）
       lvKey=k;
       overlay.querySelectorAll("#f-glevel .opt").forEach(x=>x.classList.toggle("on",x.dataset.lv===k));
       overlay.querySelector("#f-gh").textContent=`新建 · ${GOAL_LV[k].name}`;
@@ -4918,17 +5523,11 @@ function openGoalEditor(node, parent){
         if(moveDepth>0 && !moveParentId){ toast("请先选择新的父节点"); return; }
         const newParent=moveDepth>0?goalFind(moveParentId):null;
         if(moveDepth>0 && !newParent){ toast("父节点不存在，未移动"); return; }
-        const oldParent=goalIndex()[String(d.id)]?goalIndex()[String(d.id)].parentNode:null;
-        const beforeOld=oldParent?nodePct(oldParent):goalAvg(data.goal||[]).value;
-        const beforeNew=newParent?nodePct(newParent):null;
-        movedSnap=goalMove(d,newParent,moveDepth);
-        if(oldParent) touchRecord(oldParent);
-        if(newParent) touchRecord(newParent); else data.__goalOrderAt=Date.now();
-        const afterOld=oldParent?nodePct(oldParent):goalAvg(data.goal||[]).value;
-        const afterNew=newParent?nodePct(newParent):null;
-        let mv=`已移到「${GOAL_LEVELS[moveDepth].name}」`;
-        if(oldParent&&beforeOld!==afterOld) mv+=`；「${oldParent.title}」进度 ${beforeOld}% → ${afterOld}%`;
-        if(newParent&&beforeNew!==afterNew) mv+=`；「${newParent.title}」进度 ${beforeNew}% → ${afterNew}%`;
+        const res=moveGoalNode(d,{ parent:newParent, allowNoop:true,
+          index:newParent?(newParent.children||[]).length:(data.goal||[]).length });
+        if(!res){ toast("位置没有变化"); return; }
+        movedSnap=res.snap;
+        const mv=`已移到「${GOAL_LEVELS[Math.min(goalDepthOf(d),GOAL_LEVELS.length-1)].name}」`+(res.notice?"；"+res.notice:"");
         notice=notice?notice+" "+mv:mv;
       }
     }
@@ -5177,7 +5776,7 @@ function buildNav(){
     `<div class="navi" data-go="home">${icon("home",19)}首页</div>`,
     `<div class="nav-sep">${isPriv?"私人空间":"功能模块"}</div>`]
     .concat(visibleModules().filter(m=>m.key!=="schedule").map(m=>`<div class="navi" data-go="${m.key}">${icon(m.icon,19)}${m.name}</div>`))
-    .concat([`<div class="nav-sep">统计</div>`, `<div class="navi" data-go="insight">${icon("chart",19)}洞察复盘</div>`]);
+    .concat([`<div class="nav-sep">统计</div>`, `<div class="navi" data-go="insight">${icon("chart",19)}模块总览</div>`]);
   $("#nav").innerHTML=html.join("");
   $("#nav").querySelectorAll("[data-go]").forEach(el=>el.onclick=()=>go(el.dataset.go));
   $("#mode-toggle").onclick=toggleMode;
