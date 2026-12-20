@@ -2,7 +2,7 @@
     <!-- WebDAV 同步需要联网；release 不含 debug/profile 清单，必须在这里声明。 -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="qingxu_mobile"
+        android:label="青序"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
