@@ -1696,7 +1696,8 @@ function normalizeCatGids(){
     if(!rec || typeof rec!=="object") return;
     if(catById(rec.gid)) return;
     const gid=byName[String(rec.group||"").trim()] || CAT_UNCLASSIFIED;
-    if(rec.gid!==gid){ rec.gid=gid; n++; }
+    /* 只对真正改了 gid 的记录推进 updatedAt：否则另一端看到「同时间戳但内容不同」判冲突，永远收敛不了 */
+    if(rec.gid!==gid){ rec.gid=gid; touchRecord(rec); n++; }
   };
   (data.todo||[]).forEach(fix);
   (data.review||[]).forEach(fix);
@@ -3629,7 +3630,8 @@ function askDeleteCat(gid, scope, after){
     toast(`已删除分类「${c.name}」及 ${n} 条记录`);
   };
   overlay.querySelector("#dc-move").onclick=()=>{
-    (data[cur]||[]).forEach(x=>{ if(catGidOf(x)===gid && (cur!=="todo" || inPlan(x))) x.gid=CAT_UNCLASSIFIED; });
+    /* 移入未分类也是内容改写：必须推进 updatedAt，合并时才能按「后写胜出」收敛 */
+    (data[cur]||[]).forEach(x=>{ if(catGidOf(x)===gid && (cur!=="todo" || inPlan(x))){ x.gid=CAT_UNCLASSIFIED; touchRecord(x); } });
     catDropScope(gid, cur);
     close(); persist(); if(after) after();
     toast(`已从${curName}移除分类「${c.name}」，${n} 条记录保留为未分类`);
