@@ -1,2 +1,0 @@
-# Qingly
-Repository for Qingly
