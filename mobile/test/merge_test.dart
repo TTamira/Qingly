@@ -37,10 +37,32 @@ Map<String, dynamic> goalNode(
   };
 }
 
+/// 桌面端 `__cats` 的真实形状：`scope` 是数组，`deletedAt` 始终存在（未删除为 null）。
+Map<String, dynamic> category(
+  String gid, {
+  String name = '工作',
+  int order = 0,
+  String color = '#5F7A99',
+  List<String> scope = const <String>['todo', 'review'],
+  int? deletedAt,
+  String updatedAt = '2026-11-01T00:00:00.000Z',
+}) {
+  return <String, dynamic>{
+    'gid': gid,
+    'name': name,
+    'order': order,
+    'color': color,
+    'scope': scope,
+    'deletedAt': deletedAt,
+    'updatedAt': updatedAt,
+  };
+}
+
 Snapshot snapshot({
   List<Map<String, dynamic>> todo = const <Map<String, dynamic>>[],
   List<Map<String, dynamic>> goal = const <Map<String, dynamic>>[],
   List<Map<String, dynamic>> tombstones = const <Map<String, dynamic>>[],
+  List<Map<String, dynamic>> categories = const <Map<String, dynamic>>[],
   Map<String, dynamic> extra = const <String, dynamic>{},
 }) {
   return Snapshot(
@@ -49,6 +71,7 @@ Snapshot snapshot({
       'goal': List<Map<String, dynamic>>.of(goal),
     },
     tombstones: List<Map<String, dynamic>>.of(tombstones),
+    categories: List<Map<String, dynamic>>.of(categories),
     extra: Map<String, dynamic>.of(extra),
   );
 }
@@ -349,5 +372,174 @@ void main() {
           resolver.resolve('goal', <String, dynamic>{'id': id});
       expect(identity.source, IdentitySource.unknown);
     }
+  });
+
+  test('分类池往返：顶层 __cats 原样读出并写回', () {
+    final Snapshot parsed = Snapshot.fromJson(<String, dynamic>{
+      'app': kAppTag,
+      'version': kSnapshotVersion,
+      kCategoriesField: <Map<String, dynamic>>[category('g1')],
+      'data': <String, dynamic>{},
+    });
+
+    expect(parsed.categories.single['gid'], 'g1');
+    expect(parsed.extra.containsKey(kCategoriesField), isFalse);
+
+    final Map<String, dynamic> out = parsed.toJson();
+    expect(out[kCategoriesField], isA<List<dynamic>>());
+    expect((out[kCategoriesField] as List<dynamic>).length, 1);
+    expect((out[kCategoriesField] as List<dynamic>).single, category('g1'));
+    // 落盘再读一次仍然在：不能读一次就丢。
+    final Snapshot again =
+        Snapshot.fromJson(Map<String, dynamic>.from(out));
+    expect(again.categories.single['name'], '工作');
+  });
+
+  test('远端有分类池、本机没有：采用远端分类', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(),
+      snapshot(categories: <Map<String, dynamic>>[category('g1')]),
+    );
+
+    expect(out.snapshot.categories.single['gid'], 'g1');
+    expect(out.changedVsLocal, isTrue, reason: '本机需要落盘远端分类');
+    expect(out.changedVsRemote, isFalse, reason: '远端已经是最新，不必回传');
+  });
+
+  test('本机有分类池、远端没有：保留本机分类并上传，不能抹空', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(categories: <Map<String, dynamic>>[category('g1')]),
+      snapshot(),
+    );
+
+    expect(out.snapshot.categories.single['gid'], 'g1');
+    expect(out.changedVsLocal, isFalse);
+    expect(out.changedVsRemote, isTrue, reason: '远端缺分类池，要把本机的传上去');
+  });
+
+  test('两侧分类池完全一致：不产生上传也不回写', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(categories: <Map<String, dynamic>>[category('g1')]),
+      snapshot(categories: <Map<String, dynamic>>[category('g1')]),
+    );
+
+    expect(out.changedVsLocal, isFalse);
+    expect(out.changedVsRemote, isFalse);
+    expect(out.snapshot.categories.length, 1);
+  });
+
+  test('同名不同 gid：按 gid 配对，两个分类都保留', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(categories: <Map<String, dynamic>>[category('g1', name: '阅读')]),
+      snapshot(categories: <Map<String, dynamic>>[category('g2', name: '阅读')]),
+    );
+
+    expect(
+      out.snapshot.categories.map((Map<String, dynamic> c) => c['gid']),
+      <String>['g1', 'g2'],
+    );
+    expect(out.changedVsLocal, isTrue);
+    expect(out.changedVsRemote, isTrue);
+  });
+
+  test('同 gid 两端都改：updatedAt 较晚的一方胜出', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(categories: <Map<String, dynamic>>[
+        category('g1', name: '本机改名', updatedAt: '2026-11-03T00:00:00.000Z'),
+      ]),
+      snapshot(categories: <Map<String, dynamic>>[
+        category('g1', name: '远端改名', updatedAt: '2026-11-02T00:00:00.000Z'),
+      ]),
+    );
+
+    expect(out.snapshot.categories.single['name'], '本机改名');
+    expect(out.changedVsLocal, isFalse);
+    expect(out.changedVsRemote, isTrue);
+  });
+
+  test('单侧软删：较新的软删随 updatedAt 传播，不复活也不丢弃', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(categories: <Map<String, dynamic>>[
+        category('g1', deletedAt: 5000, updatedAt: '2026-11-05T00:00:00.000Z'),
+      ]),
+      snapshot(categories: <Map<String, dynamic>>[category('g1')]),
+    );
+
+    expect(out.snapshot.categories.single['gid'], 'g1');
+    expect(out.snapshot.categories.single['deletedAt'], 5000, reason: '软删要保留并向外传播');
+    expect(out.changedVsLocal, isFalse);
+    expect(out.changedVsRemote, isTrue);
+  });
+
+  test('软删后又被改名：改名较新时以改名版本胜出（可恢复）', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(categories: <Map<String, dynamic>>[
+        category('g1', name: '恢复后', updatedAt: '2026-11-06T00:00:00.000Z'),
+      ]),
+      snapshot(categories: <Map<String, dynamic>>[
+        category('g1', deletedAt: 5000, updatedAt: '2026-11-05T00:00:00.000Z'),
+      ]),
+    );
+
+    expect(out.snapshot.categories.single['deletedAt'], isNull);
+    expect(out.snapshot.categories.single['name'], '恢复后');
+  });
+
+  test('分类池顺序不同但内容一致：不算与远端有差异', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(categories: <Map<String, dynamic>>[
+        category('g1', order: 0),
+        category('g2', name: '生活', order: 1),
+      ]),
+      snapshot(categories: <Map<String, dynamic>>[
+        category('g2', name: '生活', order: 1),
+        category('g1', order: 0),
+      ]),
+    );
+
+    expect(out.changedVsRemote, isFalse);
+    expect(out.snapshot.categories.length, 2);
+  });
+
+  test('分类仅 updatedAt 不同：不算变化，也不回传', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(categories: <Map<String, dynamic>>[
+        category('g1', updatedAt: '2026-11-03T00:00:00.000Z'),
+      ]),
+      snapshot(categories: <Map<String, dynamic>>[
+        category('g1', updatedAt: '2026-11-01T00:00:00.000Z'),
+      ]),
+    );
+
+    expect(out.changedVsLocal, isFalse, reason: 'updatedAt 不参与「是否变化」判断');
+    expect(out.changedVsRemote, isFalse, reason: '只差 updatedAt 不应触发整包回传');
+    expect(out.snapshot.categories.single['gid'], 'g1');
+  });
+
+  test('分类 scope 顺序不同：不算变化，也不回传', () {
+    final MergeOutcome out = engine.merge(
+      snapshot(categories: <Map<String, dynamic>>[
+        category('g1', scope: <String>['todo', 'review']),
+      ]),
+      snapshot(categories: <Map<String, dynamic>>[
+        category('g1', scope: <String>['review', 'todo']),
+      ]),
+    );
+
+    expect(out.changedVsLocal, isFalse, reason: 'scope 排序后比较');
+    expect(out.changedVsRemote, isFalse);
+    expect(out.snapshot.categories.single['gid'], 'g1');
+  });
+
+  test('sameContent 把分类池算进内容比较', () {
+    final Snapshot a = snapshot(categories: <Map<String, dynamic>>[category('g1')]);
+    final Snapshot b = snapshot(categories: <Map<String, dynamic>>[category('g2')]);
+    expect(engine.sameContent(a, a.copy()), isTrue);
+    expect(engine.sameContent(a, b), isFalse);
+
+    final Snapshot withDeleted = snapshot(categories: <Map<String, dynamic>>[
+      category('g1', deletedAt: 100),
+    ]);
+    expect(engine.sameContent(a, withDeleted), isFalse);
   });
 }

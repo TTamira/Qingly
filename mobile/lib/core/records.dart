@@ -106,6 +106,10 @@ Snapshot deleteFromSnapshot(
         key: List<Map<String, dynamic>>.of(snapshot.data[key] ?? const []),
     },
     tombstones: List<Map<String, dynamic>>.of(snapshot.tombstones),
+    categories: <Map<String, dynamic>>[
+      for (final Map<String, dynamic> category in snapshot.categories)
+        Map<String, dynamic>.of(category),
+    ],
     version: snapshot.version,
     extra: Map<String, dynamic>.of(snapshot.extra),
   );

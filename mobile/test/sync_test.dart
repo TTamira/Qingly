@@ -121,6 +121,17 @@ Snapshot snapshotWith(List<Map<String, dynamic>> tasks, {List<Map<String, dynami
   );
 }
 
+Map<String, dynamic> cat(String gid, {String name = '工作', int updatedAt = 1000}) {
+  return <String, dynamic>{
+    'gid': gid,
+    'name': name,
+    'order': 0,
+    'color': '#5F7A99',
+    'scope': 'task',
+    'updatedAt': updatedAt,
+  };
+}
+
 void main() {
   late Directory dir;
   late LocalStore store;
@@ -701,6 +712,107 @@ void main() {
     service.markDirty();
     await service.sync();
     expect(transport.uploadCount, 2);
+  });
+
+  test('分类池一致时不产生上传', () async {
+    await configure();
+    local = Snapshot(
+      data: <String, List<Map<String, dynamic>>>{
+        'todo': <Map<String, dynamic>>[],
+      },
+      categories: <Map<String, dynamic>>[cat('g1')],
+    );
+    transport.remote = jsonEncode(local.toJson());
+    final SyncService service = buildService();
+    service.markDirty();
+
+    final SyncResult result = await service.sync();
+
+    expect(result.status, SyncStatus.ok);
+    expect(transport.uploadCount, 0, reason: '内容一致不应整包回传');
+    expect(service.hasPendingLocalChanges, isFalse);
+  });
+
+  test('远端没有分类池：把本机分类随整包传上去', () async {
+    await configure();
+    local = Snapshot(
+      data: <String, List<Map<String, dynamic>>>{
+        'todo': <Map<String, dynamic>>[],
+      },
+      categories: <Map<String, dynamic>>[cat('g1')],
+    );
+    transport.remote = jsonEncode(Snapshot.empty().toJson());
+
+    final SyncResult result = await buildService().sync();
+
+    expect(result.status, SyncStatus.ok);
+    expect(transport.uploadCount, 1);
+    final Map<String, dynamic> uploaded =
+        Map<String, dynamic>.from(jsonDecode(transport.remote!) as Map);
+    expect(uploaded[kCategoriesField], isA<List<dynamic>>());
+    expect(
+      (uploaded[kCategoriesField] as List<dynamic>).single,
+      containsPair('gid', 'g1'),
+    );
+  });
+
+  test('远端 JSON 完全缺 __cats 字段：本机分类不被抹掉并随整包上传', () async {
+    await configure();
+    local = Snapshot(
+      data: <String, List<Map<String, dynamic>>>{
+        'todo': <Map<String, dynamic>>[task(1, title: '本地任务')],
+      },
+      categories: <Map<String, dynamic>>[cat('g1')],
+    );
+    final Map<String, dynamic> remoteJson =
+        Map<String, dynamic>.from(local.toJson())..remove(kCategoriesField);
+    transport.remote = jsonEncode(remoteJson);
+
+    final SyncResult result = await buildService().sync();
+
+    expect(result.status, SyncStatus.ok);
+    expect(local.categories.single['gid'], 'g1', reason: '缺字段不能当成空池覆盖本机');
+    expect(transport.uploadCount, 1, reason: '远端没有分类池，要把本机的传上去');
+    final Map<String, dynamic> uploaded =
+        Map<String, dynamic>.from(jsonDecode(transport.remote!) as Map);
+    expect(
+      (uploaded[kCategoriesField] as List<dynamic>).single,
+      containsPair('gid', 'g1'),
+    );
+  });
+
+  test('远端文件缺失、本机只有分类池：仍算有数据并上传', () async {
+    await configure();
+    local = Snapshot(categories: <Map<String, dynamic>>[cat('g1')]);
+    transport.remote = null;
+    final SyncService service = buildService();
+
+    final SyncResult result = await service.sync();
+
+    expect(result.status, SyncStatus.ok);
+    expect(transport.uploadCount, 1, reason: '只剩分类池也不等于空库');
+    expect(service.hasPendingLocalChanges, isFalse);
+    final Map<String, dynamic> uploaded =
+        Map<String, dynamic>.from(jsonDecode(transport.remote!) as Map);
+    expect(
+      (uploaded[kCategoriesField] as List<dynamic>).single,
+      containsPair('gid', 'g1'),
+    );
+  });
+
+  test('远端有分类池、本机没有：同步后本机采用远端分类且不回传', () async {
+    await configure();
+    local = snapshotWith(<Map<String, dynamic>>[task(1, title: '本地任务')]);
+    final Snapshot remote = snapshotWith(
+      <Map<String, dynamic>>[task(1, title: '本地任务')],
+    )..categories.add(cat('g1'));
+    transport.remote = jsonEncode(remote.toJson());
+
+    final SyncResult result = await buildService().sync();
+
+    expect(result.status, SyncStatus.ok);
+    expect(local.categories.single['gid'], 'g1', reason: '本地不能丢远端分类池');
+    expect(transport.uploadCount, 0, reason: '本机只是追赶远端，无需回传');
   });
 }
 

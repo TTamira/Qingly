@@ -141,20 +141,133 @@ class MergeEngine {
       }
     }
 
+    final List<Map<String, dynamic>> categories = _mergeCategories(
+      local.categories,
+      remote.categories,
+      logs,
+    );
+
     return MergeOutcome(
       snapshot: Snapshot(
         data: data,
         tombstones: tombstones,
+        categories: categories,
         version: local.version,
         extra: _mergeExtra(local.extra, remote.extra),
       ),
       conflicts: conflicts,
       logs: logs,
       stats: stats,
-      changedVsLocal: !_sameAsSnapshot(data, tombstones, local),
-      changedVsRemote:
-          !_sameAsSnapshot(data, tombstones, remote, ignoreOrder: true),
+      changedVsLocal: !_sameAsSnapshot(
+        data,
+        tombstones,
+        categories,
+        local,
+      ),
+      changedVsRemote: !_sameAsSnapshot(
+        data,
+        tombstones,
+        categories,
+        remote,
+        ignoreOrder: true,
+      ),
     );
+  }
+
+  /// 分类池按 `gid` 配对合并（`__cats`）。
+  ///
+  /// - 远端没有分类池：保留本机（并因此判定「与远端不同」，把本机分类传上去）；
+  /// - 本机没有：采用远端；
+  /// - 同 `gid`：内容相同取本机；否则 `updatedAt` 较晚的一方胜出，
+  ///   因此一端的软删（`deletedAt`）会随较新的 `updatedAt` 传播到另一端；
+  ///   时间也相同时保留本机，避免两端互相覆盖；
+  /// - 同名不同 `gid` 视为两个分类，双方都保留（分类以 `gid` 为身份，不能按名字配对）。
+  List<Map<String, dynamic>> _mergeCategories(
+    List<Map<String, dynamic>> local,
+    List<Map<String, dynamic>> remote,
+    List<String> logs,
+  ) {
+    // 单侧为空时只返回一层复制，避免合并结果与本机快照共享同一个 List。
+    if (remote.isEmpty) return List<Map<String, dynamic>>.of(local);
+    if (local.isEmpty) return List<Map<String, dynamic>>.of(remote);
+
+    final Map<String, Map<String, dynamic>> remoteByGid =
+        <String, Map<String, dynamic>>{
+          for (final Map<String, dynamic> r in remote)
+            if (gidOf(r).isNotEmpty) gidOf(r): r,
+        };
+    final Set<String> handled = <String>{};
+    final List<Map<String, dynamic>> out = <Map<String, dynamic>>[];
+
+    for (final Map<String, dynamic> l in local) {
+      final String gid = gidOf(l);
+      if (gid.isEmpty) {
+        // 没有 gid 的条目无法配对，按本机独有条目保留。
+        out.add(l);
+        continue;
+      }
+      handled.add(gid);
+      final Map<String, dynamic>? r = remoteByGid[gid];
+      out.add(r == null ? l : _resolveCategory(l, r, logs));
+    }
+
+    for (final Map<String, dynamic> r in remote) {
+      final String gid = gidOf(r);
+      if (gid.isNotEmpty && handled.contains(gid)) continue;
+      out.add(r);
+    }
+    return out;
+  }
+
+  Map<String, dynamic> _resolveCategory(
+    Map<String, dynamic> local,
+    Map<String, dynamic> remote,
+    List<String> logs,
+  ) {
+    // 只比语义字段：仅 `updatedAt` 或 `scope` 顺序不同不算改动，避免噪音日志。
+    if (_catEquals(local, remote)) return local;
+    final int cmp = compareUpdatedAt(local, remote);
+    if (cmp < 0) return remote;
+    if (cmp > 0) return local;
+    logs.add('__cats/${gidOf(local)}：updatedAt 相同但内容不同，保留本机');
+    return local;
+  }
+
+  /// 分类池条目比较，与桌面 `catEq` 同口径。
+  ///
+  /// 只比语义字段：忽略 `updatedAt`（只用于合并裁决），`scope` 排序后比较，
+  /// `deletedAt` 归一（缺键、`null` 与 `0` 视为相同），`order` 按数值、`color` 缺省为空串。
+  bool _catEquals(Map<String, dynamic> a, Map<String, dynamic> b) {
+    if (gidOf(a) != gidOf(b)) return false;
+    if (a['name'] != b['name']) return false;
+    if (_catOrder(a) != _catOrder(b)) return false;
+    if ('${a['color'] ?? ''}' != '${b['color'] ?? ''}') return false;
+    if (_scopeKey(a['scope']) != _scopeKey(b['scope'])) return false;
+    return _catDeletedAt(a) == _catDeletedAt(b);
+  }
+
+  /// 桌面对 `order` 取 `+x.order || 0`：非数值按 0 处理。
+  int _catOrder(Map<String, dynamic> category) {
+    final Object? raw = category['order'];
+    if (raw is num) return raw.toInt();
+    if (raw is String) return int.tryParse(raw) ?? 0;
+    return 0;
+  }
+
+  /// 桌面 `scKey`：数组排序后拼接；非数组按空串处理。
+  String _scopeKey(Object? raw) {
+    if (raw is! List) return '';
+    final List<String> parts = <String>[for (final Object? item in raw) '$item'];
+    parts.sort();
+    return parts.join(',');
+  }
+
+  /// 桌面 `(x.deletedAt||null)`：缺键、`null`、`0` 归一为「未删除」。
+  Object? _catDeletedAt(Map<String, dynamic> category) {
+    final Object? raw = category['deletedAt'];
+    if (raw == null) return null;
+    if (raw is num && raw == 0) return null;
+    return raw;
   }
 
   /// 删除清单取并集，按 `(type, id)` 去重，同键保留较早的 `deletedAt`（PRD §7.4）。
@@ -389,6 +502,7 @@ class MergeEngine {
   bool _sameAsSnapshot(
     Map<String, List<Map<String, dynamic>>> data,
     List<Map<String, dynamic>> tombstones,
+    List<Map<String, dynamic>> categories,
     Snapshot other, {
     bool ignoreOrder = false,
   }) {
@@ -399,6 +513,15 @@ class MergeEngine {
         tombstones,
         other.tombstones,
         keyOf: (Map<String, dynamic> t) => tombstoneKey('${t['type']}', '${t['id']}'),
+      )) {
+        return false;
+      }
+      // 分类池同理：按 gid 配对只比语义字段，顺序差异不算变化。
+      if (!_sameUnordered(
+        categories,
+        other.categories,
+        keyOf: gidOf,
+        same: _catEquals,
       )) {
         return false;
       }
@@ -418,6 +541,15 @@ class MergeEngine {
       return true;
     }
     if (!deepEquals(tombstones, other.tombstones)) return false;
+    // 分类池与桌面 `snapshotSame` 一致：只比语义字段，数组顺序不算差异。
+    if (!_sameUnordered(
+      categories,
+      other.categories,
+      keyOf: gidOf,
+      same: _catEquals,
+    )) {
+      return false;
+    }
     for (final String module in kModules) {
       if (!deepEquals(
         data[module] ?? const <Map<String, dynamic>>[],
@@ -434,7 +566,7 @@ class MergeEngine {
   /// 写回前的竞态检查用：合并计算期间用户可能又改了本地，
   /// 只有这一份比对为 true 才允许把合并结果整体写回。
   bool sameContent(Snapshot a, Snapshot b) =>
-      _sameAsSnapshot(a.data, a.tombstones, b);
+      _sameAsSnapshot(a.data, a.tombstones, a.categories, b);
 
   /// 顺序无关的集合比较：同 id 的记录一一配对后比内容，顺序本身不算差异。
   bool _sameUnordered(

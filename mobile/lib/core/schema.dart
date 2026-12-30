@@ -19,6 +19,13 @@ const List<String> kModules = <String>[
   'idea',
 ];
 
+/// 快照顶层的分类池字段。
+///
+/// 桌面端把可配置分类池挂在快照顶层而不放进 `data`：它是「配置」而非业务记录，
+/// 每项含 `gid`、名称、`order`、颜色、`scope`、`deletedAt`、`updatedAt`。
+/// 必须原样往返并参与合并，否则移动端一读一写就会把桌面端的分类抹空。
+const String kCategoriesField = '__cats';
+
 /// 记录级元数据；比较「业务内容是否相同」时忽略这些字段。
 const Set<String> kMetaFields = <String>{
   'updatedAt',
@@ -37,6 +44,9 @@ class SchemaException implements Exception {
 }
 
 String idOf(Map<String, dynamic> record) => '${record['id']}';
+
+/// 分类池条目按 `gid` 配对；缺失时返回空串，由调用方按「无法配对」处理。
+String gidOf(Map<String, dynamic> category) => '${category['gid'] ?? ''}';
 
 int? updatedAtMillis(Map<String, dynamic> record) {
   final Object? raw = record['updatedAt'];
@@ -107,17 +117,19 @@ Map<String, dynamic>? asRecordMap(Object? value) {
 
 /// 本地数据快照 / 同步快照（PRD §4.6）。
 ///
-/// 顶层为 `app`、`version`、`__tombstones`、`data`；`data` 只含工作区业务模块，
+/// 顶层为 `app`、`version`、`__tombstones`、`__cats`、`data`；`data` 只含工作区业务模块，
 /// 不包含私人记录、本地资料与设备本地配置。未知顶层字段保存在 [extra] 中，
 /// 读写后原样保留（PRD §8.6）。
 class Snapshot {
   Snapshot({
     Map<String, List<Map<String, dynamic>>>? data,
     List<Map<String, dynamic>>? tombstones,
+    List<Map<String, dynamic>>? categories,
     this.version = kSnapshotVersion,
     Map<String, dynamic>? extra,
   }) : data = data ?? <String, List<Map<String, dynamic>>>{},
        tombstones = tombstones ?? <Map<String, dynamic>>[],
+       categories = categories ?? <Map<String, dynamic>>[],
        extra = extra ?? <String, dynamic>{};
 
   factory Snapshot.empty() => Snapshot();
@@ -153,11 +165,22 @@ class Snapshot {
       }
     }
 
+    // 分类池原样读入：缺失即视为「对端还没有分类池」，由合并侧保留本机，不能当成空池覆盖。
+    final List<Map<String, dynamic>> categories = <Map<String, dynamic>>[];
+    final Object? rawCategories = json[kCategoriesField];
+    if (rawCategories is List) {
+      for (final Object? e in rawCategories) {
+        final Map<String, dynamic>? c = asRecordMap(e);
+        if (c != null) categories.add(c);
+      }
+    }
+
     final Map<String, dynamic> extra = <String, dynamic>{};
     json.forEach((String key, Object? value) {
       if (key == 'app' ||
           key == 'version' ||
           key == 'data' ||
+          key == kCategoriesField ||
           key == '__tombstones') {
         return;
       }
@@ -167,6 +190,7 @@ class Snapshot {
     return Snapshot(
       data: data,
       tombstones: tombstones,
+      categories: categories,
       version: rawVersion is num ? rawVersion.toInt() : kSnapshotVersion,
       extra: extra,
     );
@@ -174,6 +198,10 @@ class Snapshot {
 
   Map<String, List<Map<String, dynamic>>> data;
   List<Map<String, dynamic>> tombstones;
+
+  /// 顶层分类池（`__cats`）；空列表表示本端还没有分类池。
+  List<Map<String, dynamic>> categories;
+
   final int version;
   final Map<String, dynamic> extra;
 
@@ -195,6 +223,10 @@ class Snapshot {
         for (final Map<String, dynamic> item in tombstones)
           Map<String, dynamic>.of(item),
       ],
+      categories: <Map<String, dynamic>>[
+        for (final Map<String, dynamic> item in categories)
+          Map<String, dynamic>.of(item),
+      ],
       version: version,
       extra: Map<String, dynamic>.of(extra),
     );
@@ -210,6 +242,8 @@ class Snapshot {
       'data': <String, dynamic>{
         for (final String module in kModules) module: records(module),
       },
+      // 放在 extra 之后：即使 extra 里残留同名键，也以本字段为准。
+      kCategoriesField: categories,
     };
     return out;
   }

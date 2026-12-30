@@ -85,6 +85,37 @@ void main() {
     );
   });
 
+  test('删除记录后分类池仍在', () {
+    final Snapshot before = Snapshot(
+      data: <String, List<Map<String, dynamic>>>{
+        'todo': <Map<String, dynamic>>[
+          <String, dynamic>{'id': '1', 'title': '任务'},
+        ],
+      },
+      categories: <Map<String, dynamic>>[
+        <String, dynamic>{
+          'gid': 'g1',
+          'name': '工作',
+          'order': 0,
+          'color': '#5F7A99',
+          'scope': <String>['todo', 'review'],
+          'deletedAt': null,
+          'updatedAt': 1000,
+        },
+      ],
+    );
+
+    final Snapshot after = deleteFromSnapshot(before, 'todo', '1', deletedAtMs: 1000);
+
+    expect(after.records('todo'), isEmpty);
+    expect(after.tombstones.single['id'], '1');
+    expect(after.categories.single['gid'], 'g1');
+    // 写回 JSON 再读一次仍然在：删除不能顺带抹掉分类池。
+    final Snapshot restored = Snapshot.fromJson(after.toJson());
+    expect(restored.categories.single['scope'], <String>['todo', 'review']);
+    expect(before.categories.single['gid'], 'g1', reason: '入参快照不被就地改写');
+  });
+
   test('快照 JSON 往返保留 `__tombstones` 与未知字段', () {
     final Snapshot original = Snapshot(
       data: <String, List<Map<String, dynamic>>>{

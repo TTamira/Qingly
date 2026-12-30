@@ -606,5 +606,6 @@ class SyncService {
 
   bool _isEmpty(Snapshot snapshot) =>
       snapshot.tombstones.isEmpty &&
+      snapshot.categories.isEmpty &&
       kModules.every((String module) => snapshot.records(module).isEmpty);
 }

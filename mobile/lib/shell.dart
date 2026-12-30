@@ -258,7 +258,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final int modified = outcome.stats.adoptedRemote;
     final int conflicts = outcome.conflicts.length;
     final int deletions = outcome.stats.tombstoned;
-    if (added + modified + conflicts + deletions == 0) {
+    // 分类池变更不计入 MergeStats，只有分类不同时计数全为 0；
+    // 因此按「合并结果是否真的与本机不同」判定，避免把这类导入当成无改动丢弃。
+    if (!outcome.changedVsLocal) {
       showToast(context, '没有需要合并的改动');
       return;
     }
