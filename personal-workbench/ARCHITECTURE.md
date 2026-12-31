@@ -54,7 +54,7 @@
 | 本地存储 | localStorage + Store 抽象层 |
 | 远端同步 | 坚果云 WebDAV，由 Rust 后端发起请求 |
 | 主题 | CSS 变量 + data-theme，共 8 套主题 |
-| 移动端 | 评估 PWA 与 Tauri 移动端，不预先锁定方案 |
+| 移动端 | Flutter；手机与平板共用同一套自适应工程，代码在独立仓库 TTamira/Qingly-mobile |
 | 后续存储升级 | 按数据量、查询与可靠性需求评估 IndexedDB |
 
 **重要约束**：不要让页面代码到处直接读写 `localStorage`，也不要让前端直接持有 WebDAV 密码。所有数据操作应经过统一接口，方便以后替换存储实现。
@@ -244,6 +244,12 @@ store.export(space, options)
 
 ## 八、桌面端与移动端
 
+### 仓库分工
+
+- 桌面端：仓库 `TTamira/Qingly`，代码在本仓 `personal-workbench/` 子目录（单文件 HTML + Tauri 2）。
+- 移动端：仓库 `TTamira/Qingly-mobile`，纯 Flutter 工程，手机与平板共用同一套自适应工程，PRD 见该仓根目录 `MOBILE_PRD.md`。
+- 两端通过坚果云 WebDAV 同步同一份工作区快照：快照顶层 `app` 标记为 `personal-workbench`，共用顶层 `__cats` 分类池（按 `gid` 配对）与 `__tombstones` 删除墓碑协议。
+
 ### 桌面端
 
 继续使用 Tauri 2.x + Rust + WebView2。
@@ -263,12 +269,7 @@ store.export(space, options)
 
 左侧导航与多列布局，充分利用屏幕空间；支持键盘和触控操作。
 
-移动端路线暂不直接定案：
-
-- **PWA**：适合先验证移动布局、快捷操作与同步流程。
-- **Tauri 移动端**：适合后续需要原生能力、更强本地文件访问或系统级安全存储的场景。
-
-先评估现有单文件前端的兼容性、目标系统及必要原生能力，再决定最终方案。尤其要验证移动端的系统凭据存储、后台同步和本地文件访问能力，不能直接假定桌面端实现可以原样复用。
+移动端已用 Flutter 实现，手机与平板共用同一套自适应工程（600dp 断点），代码在独立仓库 `TTamira/Qingly-mobile`，PRD 见该仓根目录 `MOBILE_PRD.md`。移动端与桌面端共用同步快照协议（顶层 `personal-workbench` 标记、`__cats` 分类池、`__tombstones` 删除墓碑），但不直接复用桌面端实现：凭据存 Android Keystore（`flutter_secure_storage`），本地数据为单 JSON 快照。
 
 ---
 
@@ -298,7 +299,7 @@ store.export(space, options)
 
 ### Phase 3 — 移动适配：手机与平板
 
-先验证响应式布局和核心流程，再根据 PWA 与 Tauri 移动端的实测结果决定实现方式。
+移动端已用 Flutter 实现，手机与平板共用同一套自适应工程，代码在独立仓库 `TTamira/Qingly-mobile`；本阶段聚焦与桌面端的同步联调及平板适配验收。
 
 ### Phase 4 — 按需升级：存储优化与体验完善
 
@@ -314,7 +315,7 @@ store.export(space, options)
 - 当前本地存储：localStorage + Store 抽象层。
 - 云同步目标：坚果云 WebDAV，由 Rust 后端发起请求。
 - 主题：8 套，通过 CSS 变量和 data-theme 管理。
-- 移动端：尚未最终决定 PWA 或 Tauri 移动端。
+- 移动端：Flutter 实现，手机与平板共用同一套自适应工程；代码在独立仓库 `TTamira/Qingly-mobile`，与桌面端共用同步快照协议。
 
 ### 三类数据分区
 1. **工作空间**：工作任务、职业目标、学习计划、工作复盘、工作相关状态。
@@ -341,7 +342,7 @@ store.export(space, options)
 2. 提出数据模型、Store 接口、空间权限和迁移方案。
 3. 先完成可验证的本地数据隔离和安全设计。
 4. 实现同步协议与冲突恢复，并提供测试。
-5. 再验证移动端方案。
+5. 与移动端（Flutter，独立仓库 `TTamira/Qingly-mobile`）联调同步协议并完成平板适配验收。
 6. 按需优化存储与视觉体验。
 
 **每个阶段都要提供**：改动范围、文件清单、数据迁移方式、安全影响、测试结果、回滚方案。涉及私人数据或密钥的设计必须先解释风险，再实施；不得用伪加密、假权限或仅靠前端隐藏来代替真正的访问控制。
