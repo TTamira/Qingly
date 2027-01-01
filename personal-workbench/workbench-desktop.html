@@ -934,16 +934,25 @@
   .grow { display:flex; align-items:center; gap:9px; padding:10px 8px; border-radius:11px; transition:background .14s; }
   .grow:hover { background:var(--surface-nested); }
   /* 节点标题行拖拽：上 30% / 中 40% / 下 30% 三段，中带停留后放入该节点 */
-  .grow[data-grow] { cursor:grab; }
-  .grow.dragging { opacity:.35; }
-  .grow.drop-before { box-shadow:inset 0 3px 0 var(--accent); }
-  .grow.drop-after { box-shadow:inset 0 -3px 0 var(--accent); }
-  .grow.drop-into { background:var(--accent-muted); box-shadow:inset 0 0 0 1.5px var(--accent); }
-  .grow.drop-into.armed { box-shadow:inset 0 0 0 2px var(--accent); }
+  .grow[data-grow], .rec[data-todo-id]:not(.todo-done) { cursor:grab; }
+  .rec[data-todo-id]:not(.todo-done) .body { cursor:grab; }
+  .grow.dragging, .rec.dragging { opacity:.35; }
+  .grow.drop-before, .rec.drop-before { box-shadow:inset 0 3px 0 var(--accent); }
+  .grow.drop-after, .rec.drop-after { box-shadow:inset 0 -3px 0 var(--accent); }
+  .grow.drop-into, .rec.drop-into { background:var(--accent-muted); box-shadow:inset 0 0 0 1.5px var(--accent); }
+  .grow.drop-into.armed, .rec.drop-into.armed { box-shadow:inset 0 0 0 2px var(--accent); }
+  .rec.drop-into.drop-before { box-shadow:inset 0 3px 0 var(--accent), inset 0 0 0 1.5px var(--accent); }
+  .rec.drop-into.drop-after { box-shadow:inset 0 -3px 0 var(--accent), inset 0 0 0 1.5px var(--accent); }
   .grow.drop-into::after { content:"放入「" attr(data-dlabel) "」"; flex:0 0 auto; margin-left:2px;
     font-size:11px; font-weight:800; letter-spacing:.02em; color:var(--accent); background:var(--surface-card);
     border:1px solid var(--accent); border-radius:999px; padding:2px 8px; white-space:nowrap; }
-  .grow.drop-forbid { outline:2px dashed var(--danger); outline-offset:-2px; }
+  .grow.drop-forbid, .rec.drop-forbid { outline:2px dashed var(--danger); outline-offset:-2px; }
+  .drag-capsule { font-size:11px; font-weight:800; letter-spacing:.02em; color:var(--accent); background:var(--surface-card);
+    border:1px solid var(--accent); border-radius:999px; padding:2px 8px; white-space:nowrap; }
+  .drag-capsule.inline { flex:0 0 auto; margin-left:2px; }
+  .drag-capsule.edge { position:fixed; z-index:55; display:none; pointer-events:none;
+    max-width:min(320px, calc(100vw - 16px)); overflow:hidden; text-overflow:ellipsis; }
+  .drag-capsule.edge.show { display:block; }
   /* 执行任务行：同样只支持同一条目标下的排序 */
   .gtask[draggable] { cursor:grab; }
   .gtask.dragging { opacity:.35; }
@@ -3018,6 +3027,7 @@ function catTabsHTML(m,list,cur){
   return `<div class="tabbar">${tabs.map(tb=>`<div class="tab ${tb.v===cur?'on':''}${tb.v==="__none"?" tab-none":""}" data-g="${attr(tb.v)}">${esc(tb.label)}<span class="tnum">${tb.n}</span></div>`).join("")}<button class="tab tab-mgr" id="tab-cat-mgr" title="新增 / 改名 / 排序 / 删除分类">${icon("sliders",13,2)}分类管理</button></div>`;
 }
 function renderModule(key){
+  todoDragReset();
   const m=modOf(key);
   if(m.type==="reader") return renderReader();
   if(m.type==="goal") return renderGoal();
@@ -3106,6 +3116,7 @@ function renderModule(key){
 
 /* 仅刷新受搜索影响的记录列表与计数，不重建搜索框（避免打断中文输入法） */
 function renderModuleResults(key){
+  todoDragReset();
   const m=modOf(key); const all=data[key]||[];
   const curGroup=catTabOf(m);
   let it=all;
@@ -3214,7 +3225,7 @@ function recHTML(m,x){
     : `<button class="del js-del" data-id="${x.id}" title="删除">${icon("trash",15)}</button>`;
   const acts=`<div class="acts">${pin}${del}</div>`;
   const chkMark=icon("check",13,2.4);
-  const thumb=x.image?`<img class="thumb" src="${attr(x.image)}" alt="" onerror="this.onerror=null;this.src='${IMG_PH}';this.classList.add('ph')">`:'';
+  const thumb=x.image?`<img class="thumb" draggable="false" src="${attr(x.image)}" alt="" onerror="this.onerror=null;this.src='${IMG_PH}';this.classList.add('ph')">`:'';
   const customMeta=(m.fields||[]).filter(f=>x[f.key]&&f.type!=="goalref").map(f=>`<span class="meta-tag">${esc(x[f.key])}</span>`).join("");
   const customBlock=customMeta?`<div class="meta-line">${customMeta}</div>`:'';
   const layout=x.layout||'default';
@@ -3225,7 +3236,10 @@ function recHTML(m,x){
   // feature layout: 大图在上 + 标题 + 正文在下 (适合有图记录)
   if(effLayout==='feature' && x.image){
     const body=(x.content||x.note||'').trim();
-    return `<div class="rec ${layoutCls}">${acts}<div class="top" data-edit="${x.id}">
+    const isTodo=m.type==="todo";
+    const fOn=isTodo?todoDone(x):false;
+    const recOpen=isTodo?`<div class="rec ${layoutCls} ${fOn?'todo-done':'todo-open'}" draggable="${fOn?'false':'true'}" data-todo-id="${attr(x.id)}" data-dlabel="${attr(x.title||x.content||'未命名')}">`:`<div class="rec ${layoutCls}">`;
+    return `${recOpen}${acts}<div class="top" data-edit="${x.id}">
       ${thumb}
       <div class="feat-title">${esc(x.title||'无标题')}</div>
       ${body?`<div class="feat-body">${esc(body)}</div>`:''}
@@ -3237,7 +3251,9 @@ function recHTML(m,x){
     const qOn = m.type==="todo" ? todoDone(x) : !!x.done;
     const chk=(m.type==="todo"||m.type==="checkin")?`<div class="chk js-chk ${qOn?'on':''}" data-id="${x.id}" style="margin-bottom:10px">${chkMark}</div>`:'';
     const p=m.type==="todo"?(m.priorities||[]).find(p=>p.key===x.priority):null;
-    return `<div class="rec ${layoutCls}">${acts}<div class="top" data-edit="${x.id}" style="flex-direction:column;align-items:center;text-align:center">
+    const isTodo=m.type==="todo";
+    const recOpen=isTodo?`<div class="rec ${layoutCls} ${qOn?'todo-done':'todo-open'}" draggable="${qOn?'false':'true'}" data-todo-id="${attr(x.id)}" data-dlabel="${attr(x.title||x.content||'未命名')}">`:`<div class="rec ${layoutCls}">`;
+    return `${recOpen}${acts}<div class="top" data-edit="${x.id}" style="flex-direction:column;align-items:center;text-align:center">
       ${chk}
       <div class="quote-text ${qOn?'done':''}">${esc(text)}</div>
       ${p?`<span class="badge" style="background:${p.color};color:${p.text};margin-top:8px"><span class="dot"></span>${p.label}</span>`:''}
@@ -3251,7 +3267,7 @@ function recHTML(m,x){
     const gpath=gp?gp.path.join(" / "):"";
     const on=todoDone(x);
     const st=isRepeat(x)?repWeekStat(x):null;
-    return `<div class="rec ${layoutCls}">${acts}<div class="top" style="padding-right:60px"><div class="chk js-chk ${on?'on':''}" data-id="${x.id}">${chkMark}</div>
+    return `<div class="rec ${layoutCls} ${on?'todo-done':'todo-open'}" draggable="${on?'false':'true'}" data-todo-id="${attr(x.id)}" data-dlabel="${attr(x.title||x.content||'未命名')}">${acts}<div class="top" style="padding-right:60px"><div class="chk js-chk ${on?'on':''}" data-id="${x.id}">${chkMark}</div>
       ${thumb}
       <div class="body" data-edit="${x.id}"><span class="rname ${on?'done':''}">${esc(x.title)}</span>
       ${isRepeat(x)?`<span class="badge repb" title="循环计划：打卡只记录当天，不计入目标进度">${esc(repText(x))}${st&&st.total?` · 本周 ${st.done}/${st.total}`:''}</span>`:''}
@@ -3318,6 +3334,139 @@ function wireModule(key){ const m=modOf(key);
     const x=(data[key]).find(i=>i.id==el.dataset.id); if(!x) return; x.current=(+x.current||0)+1; persist(); });
   $("#screen").querySelectorAll(".js-dec").forEach(el=>el.onclick=e=>{ e.stopPropagation();
     const x=(data[key]).find(i=>i.id==el.dataset.id); if(!x) return; x.current=Math.max(0,(+x.current||0)-1); persist(); });
+  if(m.type==="todo") wireTodoDrag();
+}
+
+/* ---------- 共用拖拽反馈：目标节点行 / 任务清单行共用同一套落位判定、CSS 类与胶囊标签 ---------- */
+let dragCapsuleEl=null;
+/* allowInto=true：目标树三段（上 30% / 中 40% / 下 30%）；false：任务清单只有上/下两档（50/50） */
+function dragZoneAt(el,y,allowInto){
+  const r=el.getBoundingClientRect(), p=(y-r.top)/Math.max(1,r.height);
+  if(!allowInto) return p<0.5?"before":"after";
+  return p<0.3?"before":p>0.7?"after":"into";
+}
+function dragCapsuleText(zone,title){
+  const t=title||"未命名";
+  return zone==="into"?`放入「${t}」`:`放在「${t}」${zone==="before"?"之前":"之后"}`;
+}
+function dragCapsuleHide(){
+  if(dragCapsuleEl){ dragCapsuleEl.remove(); dragCapsuleEl=null; }
+}
+function dragCapsuleShow(anchor,text,mode){
+  const el=dragCapsuleEl||(dragCapsuleEl=document.createElement("span"));
+  if(mode==="inline"){
+    el.className="drag-capsule inline";
+    el.textContent=text;
+    el.style.cssText="";
+    if(el.parentNode!==anchor) anchor.appendChild(el);
+    return;
+  }
+  el.className="drag-capsule edge show";
+  el.textContent=text;
+  if(el.parentNode!==document.body) document.body.appendChild(el);
+  const r=anchor.getBoundingClientRect(), lr=el.getBoundingClientRect();
+  const left=Math.max(8,Math.min(window.innerWidth-lr.width-8,r.left+(r.width-lr.width)/2));
+  const top=mode==="edge-top"?r.top-lr.height-2:r.bottom+2;
+  el.style.left=left+"px";
+  el.style.top=Math.max(4,Math.min(window.innerHeight-lr.height-4,top))+"px";
+}
+
+/* ---------- 任务清单：与目标树同源的原生 HTML5 拖拽排序（仅未完成任务，按 data.todo 数组顺序） ----------
+   事件模型、CSS 类、胶囊标签与目标树共用：HTML5 draggable + dragstart/dragover/dragleave/drop/dragend。
+   整行可拖（排除勾选框、按钮/悬浮操作、输入/可编辑区域）；未完成任务 draggable="true"，已完成为 false。
+   落位只有上/下两档（before/after），没有「放入」中段，因此不启用停留/展开计时。
+   拖到已完成行：红色禁止框、dropEffect=none，松手提示并回弹。
+   Esc 取消本次落位并清空提示；落位后 8 秒内可撤销，撤销同样 persist()。 */
+const TODO_DRAG_EXCLUDE="button,input,textarea,select,a,[contenteditable='true'],[contenteditable=''],.js-chk,.acts,.sch-chk";
+let todoDrag=null;
+function todoDropForbidden(el){
+  return !el||!todoDrag||el.classList.contains("todo-done")||String(el.dataset.todoId)===String(todoDrag.src);
+}
+function todoDropHover(el,e){
+  if(!todoDrag||todoDrag.cancelled) return;
+  if(todoDropForbidden(el)){
+    goalDropClearHints(); todoDrag.row=null; todoDrag.zone=null;
+    if(String(el.dataset.todoId)!==String(todoDrag.src)) el.classList.add("drop-forbid");
+    return;
+  }
+  const zone=dragZoneAt(el,e.clientY,false);
+  if(todoDrag.row===el&&todoDrag.zone===zone){
+    dragCapsuleShow(el,dragCapsuleText(zone,el.dataset.dlabel),zone==="before"?"edge-top":"edge-bottom");
+    return;
+  }
+  goalDropClearHints();
+  todoDrag.row=el; todoDrag.zone=zone;
+  el.classList.add("drop-into",zone==="before"?"drop-before":"drop-after");
+  dragCapsuleShow(el,dragCapsuleText(zone,el.dataset.dlabel),zone==="before"?"edge-top":"edge-bottom");
+}
+function todoDropLeave(el){
+  if(!todoDrag) return;
+  if(todoDrag.row===el){ todoDrag.row=null; todoDrag.zone=null; }
+  goalDropClearHints();
+}
+function todoDragReset(){
+  if(todoDrag&&todoDrag.srcRow) todoDrag.srcRow.classList.remove("dragging");
+  goalDropClearHints();
+  todoDrag=null;
+}
+function todoDropCommit(srcId,dstId,zone){
+  if(!srcId||!dstId||String(srcId)===String(dstId)) return;
+  const arr=data.todo||[];
+  const a=arr.find(t=>String(t.id)===String(srcId));
+  const b=arr.find(t=>String(t.id)===String(dstId));
+  if(!a||!b||a===b) return;
+  const from=arr.indexOf(a), bi=arr.indexOf(b);
+  if(from<0||bi<0) return;
+  const bIdx=bi-(from<bi?1:0);
+  const to=zone==="after"?bIdx+1:bIdx;
+  if(to===from){ toast("位置没有变化"); return; }
+  arr.splice(from,1); arr.splice(to,0,a);
+  persist();
+  toastUndo(`已调整「${a.title||"任务"}」的顺序`,()=>{
+    const cur=data.todo||[]; const i=cur.indexOf(a); if(i<0) return;
+    cur.splice(i,1); cur.splice(Math.max(0,Math.min(from,cur.length)),0,a); persist();
+  },"已撤销排序");
+}
+document.addEventListener("keydown",e=>{
+  if(e.key!=="Escape"||!todoDrag) return;
+  todoDrag.cancelled=true; todoDrag.row=null; todoDrag.zone=null;
+  goalDropClearHints();
+});
+function wireTodoDrag(){
+  const sc=$("#screen"); if(!sc) return;
+  sc.querySelectorAll(".rec[data-todo-id]").forEach(el=>{
+    el.addEventListener("dragstart",e=>{
+      if(e.target.closest(TODO_DRAG_EXCLUDE)||el.classList.contains("todo-done")){ e.preventDefault(); return; }
+      goalDropClearHints();
+      todoDrag={ src:el.dataset.todoId, srcRow:el, row:null, zone:null, cancelled:false };
+      el.classList.add("dragging");
+      e.stopPropagation();
+      e.dataTransfer.effectAllowed="move";
+      try{ e.dataTransfer.setData("text/plain", String(todoDrag.src)); }catch(err){}
+    });
+    el.addEventListener("dragend",()=>{ el.classList.remove("dragging"); todoDragReset(); });
+    el.addEventListener("dragover",e=>{
+      if(!todoDrag) return;
+      e.preventDefault(); e.stopPropagation();
+      if(todoDrag.cancelled){ e.dataTransfer.dropEffect="none"; return; }
+      const self=String(el.dataset.todoId)===String(todoDrag.src);
+      todoDropHover(el,e);
+      e.dataTransfer.dropEffect=(self||el.classList.contains("todo-done"))?"none":"move";
+    });
+    el.addEventListener("dragleave",e=>{ if(!el.contains(e.relatedTarget)) todoDropLeave(el); });
+    el.addEventListener("drop",e=>{
+      if(!todoDrag) return;
+      e.preventDefault(); e.stopPropagation();
+      const srcId=todoDrag.src, dstId=el.dataset.todoId;
+      const zone=dragZoneAt(el,e.clientY,false);
+      const forbidden=todoDropForbidden(el);
+      const cancelled=todoDrag.cancelled;
+      todoDragReset();
+      if(cancelled||String(srcId)===String(dstId)) return;
+      if(forbidden){ toast("已完成任务不参与排序，只能拖动未完成任务"); return; }
+      todoDropCommit(srcId,dstId,zone);
+    });
+  });
 }
 
 /* 编辑器里的分类选择：与页签共用一套分类配置（含虚拟「未分类」），只列当前模块 scope 内的 */
@@ -4995,6 +5144,7 @@ function goalNodeHTML(node, depth){
 const GOAL_DWELL=520, GOAL_MOVE_TOL=6;
 const goalDrag={src:null,row:null,zone:null,y:null,dwell:0,anchor:null,armed:false,escaped:null};
 function goalDropClearHints(){
+  dragCapsuleHide();
   const sc=$("#screen"); if(!sc) return;
   sc.querySelectorAll(".drop-before,.drop-after,.drop-into,.drop-forbid,.armed")
     .forEach(el=>el.classList.remove("drop-before","drop-after","drop-into","drop-forbid","armed"));
