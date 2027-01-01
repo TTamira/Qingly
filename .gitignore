@@ -6,6 +6,7 @@ skills/
 .trae/
 .vscode/
 .uploads/
+qw-mobile/
 
 # ---- 本机备份与含个人数据的文件（绝不推云端） ----
 .backup/
